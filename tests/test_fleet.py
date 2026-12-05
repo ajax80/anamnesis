@@ -347,14 +347,54 @@ def test_failed_history_scan_is_not_clean(d):
 def test_concurrent_sync_waits_then_reports(d):
     hub, node = node_with_hub(d)
     lock = os.path.join(node, ".git", "anamnesis-sync.lock")
-    holder = subprocess.Popen(["flock", lock, "sleep", "5"])
+    holder = subprocess.Popen(["flock", "-o", lock, "sleep", "30"])   # -o: sleep doesn't hold it
     try:
         time.sleep(0.3)
         p = run_sync_env(d, node, hub, ANAMNESIS_SYNC_LOCK_WAIT="1")
         assert p.returncode == 1 and "another sync" in p.stderr, p.stderr
     finally:
         holder.kill(); holder.wait()
-    assert run_sync_env(d, node, hub).returncode == 0
+    t = time.time()
+    assert run_sync_env(d, node, hub, ANAMNESIS_SYNC_LOCK_WAIT="2").returncode == 0
+    assert time.time() - t < 2, "lock still held after its holder died"
+
+
+def test_lock_not_leaked_to_long_lived_children(d):
+    # a git hook that leaves a daemon behind stands in for ssh ControlPersist / gc --auto
+    hub, node = node_with_hub(d)
+    hook = os.path.join(node, ".git", "hooks", "post-commit")
+    with open(hook, "w") as f:
+        f.write(f"#!/bin/sh\nsleep 30 >/dev/null 2>&1 &\necho $! >>{os.path.join(d, 'daemons')}\n")
+    os.chmod(hook, 0o755)
+    open(os.path.join(node, "a.md"), "w").write("x\n")
+    try:
+        assert run_sync_env(d, node, hub).returncode == 0
+        open(os.path.join(node, "b.md"), "w").write("y\n")
+        p = run_sync_env(d, node, hub, ANAMNESIS_SYNC_LOCK_WAIT="2")
+        assert p.returncode == 0, "lock held by a child that outlived the sync: " + p.stderr
+    finally:
+        # by pid, never pkill -f: a pattern also matches whatever shell ran the tests
+        for pid in open(os.path.join(d, "daemons")).read().split():
+            try:
+                os.kill(int(pid), 9)
+            except ProcessLookupError:
+                pass
+
+
+def test_bad_lock_wait_is_not_reported_as_contention(d):
+    hub, node = node_with_hub(d)
+    p = run_sync_env(d, node, hub, ANAMNESIS_SYNC_LOCK_WAIT="abc")
+    assert p.returncode == 1 and "flock failed" in p.stderr and "another sync" not in p.stderr, p.stderr
+
+
+def test_secret_in_non_ascii_filename_refused_before_commit(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "café.md"), "w").write(KEY + "\n")
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=node, capture_output=True, text=True).stdout
+    p = run_sync_env(d, node, hub)
+    assert p.returncode == 1 and "refusing to commit" in p.stderr, p.stderr
+    after = subprocess.run(["git", "rev-parse", "HEAD"], cwd=node, capture_output=True, text=True).stdout
+    assert head == after, "key committed locally before being caught"
 
 
 def main():

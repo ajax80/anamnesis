@@ -24,8 +24,14 @@ die() { echo "anamnesis-sync: $*" >&2; exit 1; }
 LOCK="$MEM/.git/anamnesis-sync.lock"
 wait=60; [ "${1:-}" = pull ] && wait=10
 wait="${ANAMNESIS_SYNC_LOCK_WAIT:-$wait}"
+command -v flock >/dev/null || die "flock (util-linux) is required for sync locking"
 exec 9>"$LOCK"
-flock -w "$wait" 9 || die "another sync still holds $LOCK after ${wait}s"
+flock -w "$wait" 9; rc=$?
+[ "$rc" = 1 ] && die "another sync still holds $LOCK after ${wait}s"
+[ "$rc" = 0 ] || die "flock failed (exit $rc) on $LOCK; check ANAMNESIS_SYNC_LOCK_WAIT"
+# Children must not inherit the lock fd: an ssh ControlPersist master or a
+# detached git gc --auto would hold the lock long after this sync exits.
+git() { command git "$@" 9>&-; }
 
 # ANAMNESIS_HUB_REMOTE names the hub, as a remote name or its URL; unset means
 # origin. Resolve it to one remote and use that for every fetch/compare/push, so
@@ -55,14 +61,14 @@ fi
 
 # throttled heartbeat (.fleet/<node>) so the fleet can see this node is alive;
 # the env file's ANAMNESIS_DIR is a plain variable, so hand it over explicitly
-fleet() { ANAMNESIS_DIR="$MEM" PYTHONPATH="$ENGINE" python3 "$ENGINE/fleet.py" "$@" "$NODE" >/dev/null 2>&1; }
+fleet() { ANAMNESIS_DIR="$MEM" PYTHONPATH="$ENGINE" python3 "$ENGINE/fleet.py" "$@" "$NODE" >/dev/null 2>&1 9>&-; }
 fleet heartbeat
 
 # Auto-sync only memories, heartbeats and what a human already chose to track:
 # a credential or dump dropped in the directory stays local until added by hand.
 # (ls-files, not add: a pathspec matching nothing makes git add stage nothing at all)
 git add -u
-git ls-files -z -m -o --exclude-standard -- '*.md' .fleet | xargs -0 -r git add -- || die "staging failed"
+git ls-files -z -m -o --exclude-standard -- '*.md' .fleet | xargs -0 -r git add -- 9>&- || die "staging failed"
 # last line of defence: never push something that looks like a live secret
 SECRET='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{32,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}'
 # Three outcomes, never two: 0 clean, 1 secret found, 2 the scan itself failed.
@@ -76,12 +82,14 @@ scan() {
   case "$n" in 0) return 0 ;; ''|*[!0-9]*) return 2 ;; *) return 1 ;; esac
 }
 leaks=""
-files="$(git diff --cached --name-only --no-renames --diff-filter=AM)" || { git reset -q; die "secret scan failed: could not list staged files"; }
-while IFS= read -r f; do   # added lines only: removing a leaked key must not be blocked
-  [ -n "$f" ] || continue
+# -z: with core.quotePath a non-ASCII name prints quoted, matches no pathspec,
+# and its diff scans as empty
+lst="$MEM/.git/anamnesis-staged.lst"
+git diff --cached --name-only -z --no-renames --diff-filter=AM >"$lst" || { git reset -q; die "secret scan failed: could not list staged files"; }
+while IFS= read -r -d '' f; do   # added lines only: removing a leaked key must not be blocked
   scan git diff --cached -U0 -- "$f"
   case $? in 1) leaks="$leaks $f" ;; 2) git reset -q; die "secret scan failed on $f: not syncing" ;; esac
-done <<< "$files"
+done <"$lst"
 if [ -n "$leaks" ]; then
   git reset -q
   die "refusing to commit what looks like a secret in:$leaks"

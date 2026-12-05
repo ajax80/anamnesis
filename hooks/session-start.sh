@@ -15,7 +15,7 @@ NODE="${ANAMNESIS_NODE:-$(hostname)}"
 
 # Claude Code passes the hook JSON on stdin (source: startup|resume|clear|compact).
 # Never wait on a terminal or a pipe nobody writes to.
-input=""; [ -t 0 ] || input="$(timeout 1 cat 2>/dev/null)"
+input=""; [ -t 0 ] || input="$(timeout 3 cat 2>/dev/null)"
 if [ -n "$input" ]; then
   ENGINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../engine" && pwd)"
   printf '%s' "$input" | ANAMNESIS_DIR="$MEM" ANAMNESIS_RECALL_STATE="${ANAMNESIS_RECALL_STATE:-}" \

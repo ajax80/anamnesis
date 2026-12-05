@@ -51,9 +51,9 @@ if [ -z "$INDEX_NODE" ] || [ "$NODE" = "$INDEX_NODE" ] || [ "$(hostname)" = "$IN
   [ "$gicount" -gt 0 ] && note+=("INDEX.md: ${gicount} file(s) with weak/missing frontmatter (genindex lint).")
   if [ -d .git ]; then
     # same lock as anamnesis-sync, released before maint calls sync itself
-    ( flock -w 60 9 || exit 0
-      git add INDEX.md 2>/dev/null || true
-      git diff --cached --quiet INDEX.md 2>/dev/null || git commit -q -m "chore: regenerate INDEX.md" || true
+    ( if command -v flock >/dev/null; then flock -w 60 9 || exit 0; fi   # busy: next run commits it
+      git add INDEX.md 2>/dev/null 9>&- || true
+      git diff --cached --quiet INDEX.md 2>/dev/null || git commit -q -m "chore: regenerate INDEX.md" 9>&- || true
     ) 9>"$MEM/.git/anamnesis-sync.lock"
   fi
   reidx="$(PYTHONPATH="$ENGINE" "$PY" "$ENGINE/indexer.py" 2>/dev/null)"
