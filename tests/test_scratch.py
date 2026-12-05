@@ -62,6 +62,32 @@ def test_session_start_prints_it(d):
     assert "in flight: the slice PR" in p.stdout, p.stdout
 
 
+def test_session_start_prints_core_unless_already_loaded(d):
+    open(os.path.join(d, "MEMORY.md"), "w").write("CORE-ANCHOR-LINE\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANAMNESIS")}
+    env.update(ANAMNESIS_ENV=os.path.join(d, "none.env"), ANAMNESIS_DIR=d, ANAMNESIS_NODE="alpha",
+               ANAMNESIS_BIN="/bin/true", HOME=d)
+    hook = os.path.join(ROOT, "hooks", "session-start.sh")
+    p = subprocess.run([hook], env=env, capture_output=True, text=True)
+    assert "CORE-ANCHOR-LINE" in p.stdout, p.stdout
+    env["ANAMNESIS_CORE_LOADED"] = "1"
+    p = subprocess.run([hook], env=env, capture_output=True, text=True)
+    assert "CORE-ANCHOR-LINE" not in p.stdout, "CORE printed twice where the agent loads it"
+
+
+def test_session_start_detects_claude_code_memory_dir(d):
+    mem = os.path.join(d, ".claude", "projects", "-", "memory")
+    os.makedirs(mem)
+    open(os.path.join(mem, "MEMORY.md"), "w").write("CORE-ANCHOR-LINE\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANAMNESIS")}
+    env.update(ANAMNESIS_ENV=os.path.join(d, "none.env"), ANAMNESIS_DIR=mem, ANAMNESIS_NODE="alpha",
+               ANAMNESIS_BIN="/bin/true", HOME=d)
+    hook = os.path.join(ROOT, "hooks", "session-start.sh")
+    assert "CORE-ANCHOR-LINE" not in subprocess.run([hook], env=env, capture_output=True, text=True).stdout
+    env["ANAMNESIS_CORE_LOADED"] = "0"
+    assert "CORE-ANCHOR-LINE" in subprocess.run([hook], env=env, capture_output=True, text=True).stdout
+
+
 def test_cli(d):
     env = {k: v for k, v in os.environ.items() if not k.startswith("ANAMNESIS")}
     env.update(ANAMNESIS_ENV=os.path.join(d, "none.env"), ANAMNESIS_DIR=d, ANAMNESIS_NODE="alpha", HOME=d)

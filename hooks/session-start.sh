@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Anamnesis SessionStart hook for Claude Code.
-# Pulls the fleet, prints the live-state pointer (NOW.<node>.md) and the last
+# Pulls the fleet, prints CORE (MEMORY.md), the live-state pointer (NOW.<node>.md) and the last
 # maintenance report so they land in the model's context, then kicks off a
 # throttled maintenance pass in the background. Wire it in via settings.json
 # (see hooks/settings.snippet.json) or call it directly.
@@ -14,6 +14,15 @@ MEM="${ANAMNESIS_DIR:-$HOME/.anamnesis}"
 NODE="${ANAMNESIS_NODE:-$(hostname)}"
 
 timeout 12 "$ANAMNESIS_BIN" sync pull >/dev/null 2>&1
+
+# Skip CORE where the agent already loads MEMORY.md itself: Claude Code's
+# auto-memory does for its own memory dir. ANAMNESIS_CORE_LOADED=0/1 overrides.
+case "$MEM" in */.claude/projects/*/memory|*/.claude/projects/*/memory/) core_loaded=1 ;; *) core_loaded=0 ;; esac
+if [ "${ANAMNESIS_CORE_LOADED:-$core_loaded}" != 1 ]; then
+  printf '=== CORE (MEMORY.md) ===\n'
+  cat "$MEM/MEMORY.md" 2>/dev/null || echo "(no MEMORY.md yet — write one)"
+  printf '\n'
+fi
 
 printf '=== NOW (live state, read this first) ===\n'
 cat "$MEM/NOW.$NODE.md" 2>/dev/null || echo "(no NOW.$NODE.md yet — write one)"

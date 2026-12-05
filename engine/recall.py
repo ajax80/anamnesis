@@ -11,7 +11,6 @@ from collections import Counter
 from mem_common import MEMORY_DIR, LINK_RE, memory_files, parse_file, is_active, tokens
 
 TOP = 3
-MIN_WORDS = 4
 # raw BM25, name counted twice. Calibrated 2026-11 on a real brain (~470
 # files): chit-chat tops out near 8.3, real topic hits score 10 and up. A much
 # smaller brain scores lower across the board: lower it there.
@@ -155,7 +154,9 @@ def _floor():
 def main():
     data = json.load(sys.stdin)
     prompt = (data.get("prompt") or "").strip()
-    if prompt.startswith("/") or len(prompt.split()) < MIN_WORDS:
+    # no word-count gate: "PR #636" or "blakbox boot failure" are short and pointed;
+    # rank()'s MIN_TERMS/RARE_DF/FLOOR already keep "ok do it" from matching
+    if prompt.startswith("/"):
         return
     memdir = MEMORY_DIR
     if not os.path.isdir(memdir):

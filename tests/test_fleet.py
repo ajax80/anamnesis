@@ -110,6 +110,190 @@ def test_failed_commit_is_not_a_good_sync(d):
     assert not os.path.exists(os.path.join(d, "st", "anamnesis", "sync-ok")), "sync-ok touched with edits stuck"
 
 
+def node_with_hub(d, origin_is_hub=True):
+    hub = os.path.join(d, "hub.git")
+    git(d, "init", "-q", "--bare", "-b", "main", hub)
+    node = os.path.join(d, "n")
+    git(d, "clone", "-q", hub, node)
+    git(node, "config", "user.name", "n"); git(node, "config", "user.email", "n@t")
+    git(node, "commit", "-q", "--allow-empty", "-m", "seed"); git(node, "push", "-q", "origin", "main")
+    if not origin_is_hub:
+        decoy = os.path.join(d, "decoy.git")
+        git(d, "clone", "-q", "--bare", hub, decoy)
+        git(node, "remote", "rename", "origin", "hub")
+        git(node, "remote", "add", "origin", decoy)
+        git(node, "fetch", "-q", "origin")
+    return hub, node
+
+
+def run_sync(d, node, hub_setting):
+    envf = os.path.join(d, "n.env")
+    with open(envf, "w") as f:
+        f.write(f'ANAMNESIS_DIR="{node}"\nANAMNESIS_NODE="n"\nANAMNESIS_HUB_REMOTE="{hub_setting}"\n')
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANAMNESIS")}
+    env.update(ANAMNESIS_ENV=envf, XDG_STATE_HOME=os.path.join(d, "st"), HOME=d)
+    return subprocess.run([os.path.join(ROOT, "bin", "anamnesis-sync")], env=env, capture_output=True, text=True)
+
+
+def hub_files(hub):
+    return subprocess.run(["git", "ls-tree", "-r", "--name-only", "main"], cwd=hub,
+                          capture_output=True, text=True).stdout.split()
+
+
+KEY = "AKIA" + "ABCDEFGHIJKLMNOP"   # split so this file never trips a scanner
+
+
+def test_configured_hub_wins_over_origin(d):
+    # origin points at a decoy: memory must go only to the configured hub
+    hub, node = node_with_hub(d, origin_is_hub=False)
+    open(os.path.join(node, "a.md"), "w").write("x\n")
+    p = run_sync(d, node, hub)
+    assert p.returncode == 0, p.stderr
+    assert "a.md" in hub_files(hub), hub_files(hub)
+    assert "a.md" not in hub_files(os.path.join(d, "decoy.git")), "synced to origin, not the hub"
+
+
+def test_hub_by_remote_name(d):
+    hub, node = node_with_hub(d, origin_is_hub=False)
+    open(os.path.join(node, "a.md"), "w").write("x\n")
+    assert run_sync(d, node, "hub").returncode == 0
+    assert "a.md" in hub_files(hub)
+
+
+def test_unknown_hub_refused(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "a.md"), "w").write("x\n")
+    p = run_sync(d, node, os.path.join(d, "elsewhere.git"))
+    assert p.returncode == 1 and "no remote points at" in p.stderr, p.stderr
+    assert "a.md" not in hub_files(hub)
+
+
+def test_only_memories_and_tracked_files_sync(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "tracked.py"), "w").write("v1\n")
+    git(node, "add", "tracked.py"); git(node, "commit", "-qm", "track"); git(node, "push", "-q", "origin", "main")
+    open(os.path.join(node, "tracked.py"), "w").write("v2\n")
+    open(os.path.join(node, "m.md"), "w").write("x\n")
+    os.makedirs(os.path.join(node, "sub"))
+    open(os.path.join(node, "sub", "deep.md"), "w").write("x\n")
+    open(os.path.join(node, "dump.db"), "w").write("stray\n")
+    open(os.path.join(node, "creds.txt"), "w").write("stray\n")
+    p = run_sync(d, node, hub)
+    assert p.returncode == 0, p.stderr
+    files = hub_files(hub)
+    assert {"m.md", "sub/deep.md", "tracked.py"} <= set(files), files
+    assert "dump.db" not in files and "creds.txt" not in files, files
+    show = subprocess.run(["git", "show", "main:tracked.py"], cwd=hub, capture_output=True, text=True).stdout
+    assert show == "v2\n", "edit to a tracked file not synced"
+
+
+def test_secret_refused(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "ok.md"), "w").write("fine\n")
+    open(os.path.join(node, "leak.md"), "w").write(f"key {KEY}\n")
+    p = run_sync(d, node, hub)
+    assert p.returncode == 1 and "leak.md" in p.stderr, p.stderr
+    assert "leak.md" not in hub_files(hub) and "ok.md" not in hub_files(hub)
+    assert os.path.exists(os.path.join(node, "leak.md")), "the file itself must be left alone"
+
+
+def test_secret_in_hand_made_commit_refused(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "k.md"), "w").write(KEY + "\n")
+    git(node, "add", "k.md"); git(node, "commit", "-qm", "oops")
+    open(os.path.join(node, "k.md"), "w").write("redacted\n")   # still in the unpushed history
+    p = run_sync(d, node, hub)
+    assert p.returncode == 1 and "unpushed commit" in p.stderr, p.stderr
+    assert "k.md" not in hub_files(hub)
+
+
+def test_removing_a_pushed_secret_is_allowed(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "k.md"), "w").write(KEY + "\n")
+    git(node, "add", "k.md"); git(node, "commit", "-qm", "oops"); git(node, "push", "-q", "origin", "main")
+    open(os.path.join(node, "k.md"), "w").write("redacted\n")
+    p = run_sync(d, node, hub)
+    assert p.returncode == 0, p.stderr
+
+
+def test_failed_pull_is_reported(d):
+    import shutil
+    hub, node = node_with_hub(d)
+    shutil.rmtree(hub)
+    p = run_sync(d, node, "origin")
+    assert p.returncode == 1 and "pull" in p.stderr, (p.returncode, p.stderr)
+
+
+def test_secret_found_in_a_huge_diff(d):
+    # an early grep -q exit SIGPIPEs the writer; under pipefail that read as "clean"
+    hub, node = node_with_hub(d)
+    with open(os.path.join(node, "big.md"), "w") as f:
+        f.write(KEY + "\n" + "filler line\n" * 300000)
+    p = run_sync(d, node, hub)
+    assert p.returncode == 1 and "big.md" in p.stderr, (p.returncode, p.stderr)
+    assert "big.md" not in hub_files(hub)
+
+
+def test_new_memory_syncs_without_fleet_dir(d):
+    # with heartbeat broken (no python yaml, say), .fleet never appears
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "a.md"), "w").write("x\n")
+    envf = os.path.join(d, "n.env")
+    with open(envf, "w") as f:
+        f.write(f'ANAMNESIS_DIR="{node}"\nANAMNESIS_NODE="n"\nANAMNESIS_HUB_REMOTE="{hub}"\n')
+    binp = os.path.join(d, "bin"); os.makedirs(binp)
+    with open(os.path.join(binp, "python3"), "w") as f:
+        f.write("#!/bin/sh\nexit 1\n")
+    os.chmod(os.path.join(binp, "python3"), 0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANAMNESIS")}
+    env.update(ANAMNESIS_ENV=envf, XDG_STATE_HOME=os.path.join(d, "st"), HOME=d,
+               PATH=binp + os.pathsep + os.environ["PATH"])
+    p = subprocess.run([os.path.join(ROOT, "bin", "anamnesis-sync")], env=env, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert "a.md" in hub_files(hub), hub_files(hub)
+
+
+def test_hyphenated_words_are_not_keys(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "desk.md"), "w").write(
+        "[[desk-setup-standing-desk-ergonomics-and-monitor-arm]] and task-runner-migration-notes-for-schema-v2\n")
+    p = run_sync(d, node, hub)
+    assert p.returncode == 0, p.stderr
+    assert "desk.md" in hub_files(hub)
+
+
+def test_api_key_still_caught(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "k.md"), "w").write("token: sk-" + "ant-" + "a1B2" * 10 + "\n")
+    assert run_sync(d, node, hub).returncode == 1
+
+
+def test_renamed_file_with_key_refused_before_commit(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "old.md"), "w").write("notes\n" * 20)
+    git(node, "add", "old.md"); git(node, "commit", "-qm", "o"); git(node, "push", "-q", "origin", "main")
+    git(node, "mv", "old.md", "new.md")
+    with open(os.path.join(node, "new.md"), "a") as f:
+        f.write(KEY + "\n")
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=node, capture_output=True, text=True).stdout
+    p = run_sync(d, node, hub)
+    assert p.returncode == 1 and "new.md" in p.stderr, p.stderr
+    after = subprocess.run(["git", "rev-parse", "HEAD"], cwd=node, capture_output=True, text=True).stdout
+    assert head == after, "the key was committed before being caught"
+
+
+def test_first_node_seeds_an_empty_hub(d):
+    hub = os.path.join(d, "hub.git")
+    git(d, "init", "-q", "--bare", "-b", "main", hub)
+    node = os.path.join(d, "n")
+    git(d, "clone", "-q", hub, node)
+    git(node, "config", "user.name", "n"); git(node, "config", "user.email", "n@t")
+    open(os.path.join(node, "a.md"), "w").write("x\n")
+    p = run_sync(d, node, hub)
+    assert p.returncode == 0, p.stderr
+    assert "a.md" in hub_files(hub), hub_files(hub)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     passed = 0

@@ -141,10 +141,14 @@ printing `WARN …` / `NOTE …` lines.
 Point a SessionStart hook at [`hooks/session-start.sh`](hooks/session-start.sh)
 (see [`hooks/settings.snippet.json`](hooks/settings.snippet.json)). It prints
 your CORE, the live-state pointer, and the last maintenance report into context,
-then runs a throttled maintenance pass in the background.
+then runs a throttled maintenance pass in the background. When `ANAMNESIS_DIR` is
+a Claude Code memory directory (`~/.claude/projects/*/memory`), Claude Code loads
+`MEMORY.md` itself, so the hook skips CORE there; `ANAMNESIS_CORE_LOADED=0|1`
+overrides the guess either way.
 
 Point a UserPromptSubmit hook at [`hooks/prompt-recall.sh`](hooks/prompt-recall.sh)
-too, and every prompt of four or more words is BM25-ranked against your memories.
+too, and every prompt is BM25-ranked against your memories. Short prompts count:
+a name alone ("biscuit?") recalls, while chit-chat ("ok push it") matches nothing.
 The top three *descriptions* (never bodies) above a score floor are injected as
 context, so a memory turns up even when nobody thought to search for it. Each
 memory is offered at most once per session, and those CORE already links are
@@ -183,6 +187,17 @@ git -C ~/.anamnesis config user.email "<node>@fleet.lan"   # auto-commit fails s
 # config: ANAMNESIS_NODE=<node>, ANAMNESIS_HUB_REMOTE=<hub>, and on every node
 # but one, ANAMNESIS_INDEX_NODE=<that one> (one node regenerates INDEX + embeddings)
 ```
+
+`ANAMNESIS_HUB_REMOTE` is a remote name or the hub's URL; sync uses that one
+remote for every pull and push, and refuses to run if no remote (or more than
+one) matches it. Unset, it means `origin`.
+
+Sync commits only `*.md`, `.fleet/` and files you already track: anything else
+dropped in the directory stays local until you `git add` it yourself. Added
+lines that look like live credentials (private keys, AWS/GitHub/Slack/Google
+tokens, `sk-` API keys) stop the sync, in new edits and in unpushed hand-made
+commits alike. Sync exits non-zero on any failure; the hooks ignore that so a
+session always starts, and `maint` warns when the last good sync goes stale.
 
 Then make sure it **syncs on a schedule**, not only when a session starts. A
 backup node nobody opens otherwise drifts for weeks. A user timer works on

@@ -64,7 +64,9 @@ Separating them keeps CORE stable and the working set current.
 Multiple machines/agents share one memory over a git remote (`anamnesis sync`).
 Each node has an identity (`ANAMNESIS_NODE`) and its own `NOW.<node>.md`.
 Embeddings (`.index/`) are node-local and gitignored — each node rebuilds its
-own cache; only the source `.md` files sync. One node can be designated to
+own cache; only the source `.md` files (plus `.fleet/` heartbeats and files a
+human chose to track) sync, to the one remote `ANAMNESIS_HUB_REMOTE` names, never
+to whatever `origin` happens to be. One node can be designated to
 regenerate `INDEX.md` (`ANAMNESIS_INDEX_NODE`) to avoid churn.
 
 ### Supersession, not decay
@@ -79,7 +81,10 @@ pass, never inferred automatically. A `status: superseded | archived` field
 enforced at the **retrieval layer**, not by destroying the record: `genindex`
 routes it to an Archive section, `search` hides it unless `--all` is passed, and
 git retains the full history (`anamnesis retire` writes the fields) — so a retired fact is *visible and recoverable*,
-never a silent similarity-score winner. Automatic contradiction detection is
+never a silent similarity-score winner. Every `superseded_by` chain must end at
+an active memory: `retire` refuses a self-pointer or a retired successor, and
+`maint` flags cycles, missing targets and chains ending in an archive, which hand
+edits and fleet merges can still produce. Automatic contradiction detection is
 deliberately out of scope; that would reintroduce the unreliable-write failure
 mode this design exists to avoid.
 

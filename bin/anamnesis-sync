@@ -15,9 +15,32 @@ BRANCH="${ANAMNESIS_HUB_BRANCH:-main}"
 
 cd "$MEM" 2>/dev/null || exit 0
 [ -d .git ] || exit 0                       # not a repo on this node yet -> no-op
-[ -n "${ANAMNESIS_HUB_REMOTE:-}" ] || git remote get-url origin >/dev/null 2>&1 || exit 0
 
-git pull --rebase --autostash -q origin "$BRANCH" 2>/dev/null || exit 0
+die() { echo "anamnesis-sync: $*" >&2; exit 1; }
+
+# ANAMNESIS_HUB_REMOTE names the hub, as a remote name or its URL; unset means
+# origin. Resolve it to one remote and use that for every fetch/compare/push, so
+# private memory can only ever go where the config says.
+hub="${ANAMNESIS_HUB_REMOTE:-}"
+if [ -z "$hub" ]; then
+  git remote get-url origin >/dev/null 2>&1 || exit 0   # no hub configured -> no-op
+  REMOTE=origin
+elif git remote get-url "$hub" >/dev/null 2>&1; then
+  REMOTE="$hub"
+else
+  REMOTE="$(git remote -v | awk -v u="$hub" '$2 == u && $3 == "(push)" {print $1}' | sort -u)"
+  [ -n "$REMOTE" ] || die "no remote points at ANAMNESIS_HUB_REMOTE=$hub"
+  [ "$(printf '%s\n' "$REMOTE" | wc -l)" -eq 1 ] || die "several remotes point at $hub: $(echo $REMOTE)"
+  [ "$(git remote get-url "$REMOTE")" = "$hub" ] || die "remote $REMOTE fetches from elsewhere than $hub"
+fi
+
+# a fresh hub has no branch yet: nothing to pull, and this node seeds it
+seeded=1
+if ! git pull --rebase --autostash -q "$REMOTE" "$BRANCH" 2>"$MEM/.git/anamnesis-pull.err"; then
+  git ls-remote --exit-code "$REMOTE" "$BRANCH" >/dev/null 2>&1; [ $? = 2 ] ||
+    die "pull from $REMOTE/$BRANCH failed: $(tail -1 "$MEM/.git/anamnesis-pull.err")"
+  seeded=0
+fi
 
 [ "${1:-}" = "pull" ] && exit 0
 
@@ -26,13 +49,36 @@ git pull --rebase --autostash -q origin "$BRANCH" 2>/dev/null || exit 0
 fleet() { ANAMNESIS_DIR="$MEM" PYTHONPATH="$ENGINE" python3 "$ENGINE/fleet.py" "$@" "$NODE" >/dev/null 2>&1; }
 fleet heartbeat
 
-if [ -n "$(git status --porcelain)" ]; then
-  git add -A
-  git commit -qm "sync ${NODE} $(date '+%F %T')" 2>/dev/null
+# Auto-sync only memories, heartbeats and what a human already chose to track:
+# a credential or dump dropped in the directory stays local until added by hand.
+# (ls-files, not add: a pathspec matching nothing makes git add stage nothing at all)
+git add -u
+git ls-files -z -m -o --exclude-standard -- '*.md' .fleet | xargs -0 -r git add -- || die "staging failed"
+# last line of defence: never push something that looks like a live secret
+SECRET='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{32,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}'
+leaks=""
+while IFS= read -r f; do   # added lines only: removing a leaked key must not be blocked
+  # grep -c, never -q: an early exit SIGPIPEs the writer, and under pipefail a
+  # big diff then reads as "no match" and the key goes through
+  [ "$(git diff --cached -U0 -- "$f" | grep '^+' | grep -cE -- "$SECRET")" -gt 0 ] && leaks="$leaks $f"
+done < <(git diff --cached --name-only --no-renames --diff-filter=AM)
+if [ -n "$leaks" ]; then
+  git reset -q
+  die "refusing to commit what looks like a secret in:$leaks"
 fi
+git diff --cached --quiet || git commit -qm "sync ${NODE} $(date '+%F %T')"
+
 # Push whenever ahead, not only after an auto-commit: hand-made commits count too.
 good=1
-[ -n "$(git status --porcelain)" ] && good=0          # the commit failed: edits stuck here
-[ -n "$(git log --oneline "origin/$BRANCH..HEAD" 2>/dev/null)" ] && { git push -q origin "$BRANCH" 2>/dev/null || good=0; }
+[ -n "$(git diff --cached --name-only)" ] && { echo "anamnesis-sync: commit failed, edits stuck here" >&2; good=0; }
+range="$REMOTE/$BRANCH..HEAD"; [ "$seeded" = 1 ] || range=HEAD
+if [ -n "$(git log --oneline "$range" 2>/dev/null)" ]; then
+  # hand-made commits never passed the staging scan above
+  [ "$(git log -p --format= "$range" | grep '^+' | grep -cE -- "$SECRET")" -gt 0 ] &&
+    die "an unpushed commit adds what looks like a secret: rewrite it before syncing"
+  git push -q "$REMOTE" "$BRANCH" || { echo "anamnesis-sync: push to $REMOTE/$BRANCH failed" >&2; good=0; }
+fi
+[ "$good" = 1 ] || exit 1
 # the local proof of a good two-way sync; maint warns when it goes stale
-[ "$good" = 1 ] && fleet ok
+fleet ok
+exit 0
