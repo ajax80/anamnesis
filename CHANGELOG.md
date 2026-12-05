@@ -48,6 +48,9 @@ plus an independent review pass on every pull request (#1–#7).
   it.
 - The env file reaches the Python engine.
 - `anamnesis version`.
+- Node name from `uname -n`: minimal systems lack the `hostname` binary (found
+  by the clean-install test).
+- `search` says "no matches" instead of printing nothing.
 
 ### Docs
 - `docs/OPERATIONS.md`: backup, recovery, security boundaries, known limitations.
@@ -58,7 +61,8 @@ plus an independent review pass on every pull request (#1–#7).
 - Full suite passes on Debian 11 (git 2.30.2, Python 3.9.2), the documented
   minimum, in a clean container.
 - Clean install, following the README with keyword-only search, on Fedora 43 in
-  a fresh container.
+  a fresh container: `doctor` HEALTHY (exit 0). Its first run found the missing
+  `hostname` problem above.
 - Upgraded in place on a live three-node fleet (Fedora 44), with existing memory
   repos of about 510 memories each. `doctor`: HEALTHY (exit 0), 15/15 checks, on
   all three nodes.
