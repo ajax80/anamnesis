@@ -80,8 +80,8 @@ done < <(
 sup="$(grep -lE '^status:[[:space:]]*(superseded|archived)' *.md 2>/dev/null | wc -l)"
 [ "$sup" -gt 0 ] && note+=("${sup} superseded/archived memory file(s) — excluded from default recall (use \`anamnesis search --all\`).")
 while IFS= read -r l; do   # dangling targets, cycles, chains ending at a retired memory
-  case "$l" in WARN\ *) warn+=("${l#WARN }") ;; esac
-done < <(ANAMNESIS_DIR="$MEM" PYTHONPATH="$ENGINE" python3 "$ENGINE/retire.py" --check 2>&1)
+  case "$l" in WARN\ *) warn+=("${l#WARN }") ;; "") ;; *) warn+=("supersession check: $l") ;; esac
+done < <(ANAMNESIS_DIR="$MEM" PYTHONPATH="$ENGINE" "$PY" "$ENGINE/retire.py" --check 2>&1 || echo "failed (exit $?)")
 
 # 3. Unwritten [[links]] (informational)
 deadlinks=()

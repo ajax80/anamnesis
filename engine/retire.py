@@ -21,8 +21,24 @@ def memory_path(memdir, slug):
     return path
 
 
+def successors_of(memdir, slug):
+    out = []
+    for p in memory_files(memdir):
+        try:
+            if str(parse_file(p).get("superseded_by") or "").strip("[]`\"' ") == slug:
+                out.append(os.path.basename(p)[:-3])
+        except Exception:
+            pass
+    return out
+
+
 def retire(slug, by=None, status="superseded", memdir=MEMORY_DIR):
     path = memory_path(memdir, slug)
+    if not by:
+        # archiving a successor would leave the chains that end here ending at an archive
+        inbound = successors_of(memdir, slug)
+        if inbound:
+            fail(f"{', '.join(sorted(inbound))} point here as superseded_by: retire {slug} --by <its replacement>")
     if by:
         if by == slug:
             fail(f"{slug} cannot supersede itself")
@@ -45,15 +61,14 @@ def retire(slug, by=None, status="superseded", memdir=MEMORY_DIR):
 
 
 # Every superseded_by chain must end at an active memory. Hand edits and fleet
-# merges can break that even though retire() never does.
+# merges can break that; retire() refuses to.
 def check(memdir=MEMORY_DIR):
-    recs = {}
+    recs, out = {}, []
     for p in memory_files(memdir):
         try:
             recs[os.path.basename(p)[:-3]] = parse_file(p)
-        except Exception:
-            pass
-    out = []
+        except Exception as e:
+            out.append(f"WARN {os.path.basename(p)}: unparseable, chains through it unchecked ({type(e).__name__})")
     for slug, rec in sorted(recs.items()):
         if not rec.get("superseded_by"):
             continue
@@ -63,6 +78,8 @@ def check(memdir=MEMORY_DIR):
                 out.append(f"WARN {slug}.md: superseded_by cycle {' → '.join(seen + [cur])}")
                 break
             nxt = recs.get(cur)
+            if nxt is None and os.path.isfile(os.path.join(memdir, cur + ".md")):
+                break   # exists but unparseable: already warned above
             if nxt is None:
                 out.append(f"WARN {slug}.md: superseded_by '{cur}' but {cur}.md is missing.")
                 break

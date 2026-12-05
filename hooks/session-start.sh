@@ -15,9 +15,10 @@ NODE="${ANAMNESIS_NODE:-$(hostname)}"
 
 timeout 12 "$ANAMNESIS_BIN" sync pull >/dev/null 2>&1
 
-# Set ANAMNESIS_CORE_LOADED=1 where the agent already loads MEMORY.md itself
-# (Claude Code auto-memory does when ANAMNESIS_DIR is its memory dir): no double copy.
-if [ "${ANAMNESIS_CORE_LOADED:-0}" != 1 ]; then
+# Skip CORE where the agent already loads MEMORY.md itself: Claude Code's
+# auto-memory does for its own memory dir. ANAMNESIS_CORE_LOADED=0/1 overrides.
+case "$MEM" in */.claude/projects/*/memory|*/.claude/projects/*/memory/) core_loaded=1 ;; *) core_loaded=0 ;; esac
+if [ "${ANAMNESIS_CORE_LOADED:-$core_loaded}" != 1 ]; then
   printf '=== CORE (MEMORY.md) ===\n'
   cat "$MEM/MEMORY.md" 2>/dev/null || echo "(no MEMORY.md yet — write one)"
   printf '\n'

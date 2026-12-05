@@ -127,6 +127,23 @@ def test_check_flags_broken_chains(memdir):
     assert "to_archive.md" in out and "archived" in out, out
 
 
+def test_archiving_a_successor_refused(memdir):
+    write(memdir, "a", "x" * 30, status="superseded", superseded_by="b")
+    write(memdir, "b", "x" * 30)
+    write(memdir, "c", "x" * 30)
+    p = run_retire(memdir, "b", "--archive")
+    assert p.returncode != 0 and "a" in p.stderr, p.stderr
+    assert run_retire(memdir, "b", "--by", "c").returncode == 0
+    assert retire.check(memdir) == [], retire.check(memdir)
+
+
+def test_check_unparseable_target_not_called_missing(memdir):
+    write(memdir, "old", "x" * 30, status="superseded", superseded_by="new")
+    open(os.path.join(memdir, "new.md"), "wb").write(b"---\nname: new\n---\n\xff\xfe bad bytes\n")
+    out = "\n".join(retire.check(memdir))
+    assert "missing" not in out and "new.md: unparseable" in out, out
+
+
 # --- runner --------------------------------------------------------------
 
 def main():

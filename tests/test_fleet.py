@@ -224,6 +224,76 @@ def test_failed_pull_is_reported(d):
     assert p.returncode == 1 and "pull" in p.stderr, (p.returncode, p.stderr)
 
 
+def test_secret_found_in_a_huge_diff(d):
+    # an early grep -q exit SIGPIPEs the writer; under pipefail that read as "clean"
+    hub, node = node_with_hub(d)
+    with open(os.path.join(node, "big.md"), "w") as f:
+        f.write(KEY + "\n" + "filler line\n" * 300000)
+    p = run_sync(d, node, hub)
+    assert p.returncode == 1 and "big.md" in p.stderr, (p.returncode, p.stderr)
+    assert "big.md" not in hub_files(hub)
+
+
+def test_new_memory_syncs_without_fleet_dir(d):
+    # with heartbeat broken (no python yaml, say), .fleet never appears
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "a.md"), "w").write("x\n")
+    envf = os.path.join(d, "n.env")
+    with open(envf, "w") as f:
+        f.write(f'ANAMNESIS_DIR="{node}"\nANAMNESIS_NODE="n"\nANAMNESIS_HUB_REMOTE="{hub}"\n')
+    binp = os.path.join(d, "bin"); os.makedirs(binp)
+    with open(os.path.join(binp, "python3"), "w") as f:
+        f.write("#!/bin/sh\nexit 1\n")
+    os.chmod(os.path.join(binp, "python3"), 0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANAMNESIS")}
+    env.update(ANAMNESIS_ENV=envf, XDG_STATE_HOME=os.path.join(d, "st"), HOME=d,
+               PATH=binp + os.pathsep + os.environ["PATH"])
+    p = subprocess.run([os.path.join(ROOT, "bin", "anamnesis-sync")], env=env, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert "a.md" in hub_files(hub), hub_files(hub)
+
+
+def test_hyphenated_words_are_not_keys(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "desk.md"), "w").write(
+        "[[desk-setup-standing-desk-ergonomics-and-monitor-arm]] and task-runner-migration-notes-for-schema-v2\n")
+    p = run_sync(d, node, hub)
+    assert p.returncode == 0, p.stderr
+    assert "desk.md" in hub_files(hub)
+
+
+def test_api_key_still_caught(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "k.md"), "w").write("token: sk-" + "ant-" + "a1B2" * 10 + "\n")
+    assert run_sync(d, node, hub).returncode == 1
+
+
+def test_renamed_file_with_key_refused_before_commit(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "old.md"), "w").write("notes\n" * 20)
+    git(node, "add", "old.md"); git(node, "commit", "-qm", "o"); git(node, "push", "-q", "origin", "main")
+    git(node, "mv", "old.md", "new.md")
+    with open(os.path.join(node, "new.md"), "a") as f:
+        f.write(KEY + "\n")
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=node, capture_output=True, text=True).stdout
+    p = run_sync(d, node, hub)
+    assert p.returncode == 1 and "new.md" in p.stderr, p.stderr
+    after = subprocess.run(["git", "rev-parse", "HEAD"], cwd=node, capture_output=True, text=True).stdout
+    assert head == after, "the key was committed before being caught"
+
+
+def test_first_node_seeds_an_empty_hub(d):
+    hub = os.path.join(d, "hub.git")
+    git(d, "init", "-q", "--bare", "-b", "main", hub)
+    node = os.path.join(d, "n")
+    git(d, "clone", "-q", hub, node)
+    git(node, "config", "user.name", "n"); git(node, "config", "user.email", "n@t")
+    open(os.path.join(node, "a.md"), "w").write("x\n")
+    p = run_sync(d, node, hub)
+    assert p.returncode == 0, p.stderr
+    assert "a.md" in hub_files(hub), hub_files(hub)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     passed = 0
