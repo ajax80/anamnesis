@@ -397,6 +397,22 @@ def test_secret_in_non_ascii_filename_refused_before_commit(d):
     assert head == after, "key committed locally before being caught"
 
 
+def test_linked_worktree_shares_the_lock_and_syncs(d):
+    hub, node = node_with_hub(d)
+    wt = os.path.join(d, "wt")
+    git(node, "worktree", "add", "-q", "-b", "side", wt)
+    lock = os.path.join(node, ".git", "anamnesis-sync.lock")    # the common dir's lock
+    holder = subprocess.Popen(["flock", "-o", lock, "sleep", "30"])
+    try:
+        time.sleep(0.3)
+        p = run_sync_env(d, wt, hub, ANAMNESIS_SYNC_LOCK_WAIT="1", ANAMNESIS_HUB_BRANCH="main")
+        assert p.returncode == 1 and "another sync" in p.stderr, "worktree took its own lock: " + p.stderr
+    finally:
+        holder.kill(); holder.wait()
+    p = run_sync_env(d, node, hub)
+    assert p.returncode == 0, p.stderr
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     passed = 0

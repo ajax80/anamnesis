@@ -137,6 +137,22 @@ def save_seen(state_dir, session, stems):
             pass
 
 
+# Seen entries are stem@revision: a memory edited mid-session is a new
+# revision and gets offered again. (Bare-stem entries from older versions
+# match nothing, so those memories are re-offered once.)
+def _rev(e):
+    return f"{e['key'][0]}:{e['key'][1]}"
+
+
+def still_seen(seen, rev):
+    out = set()
+    for entry in seen:
+        stem, _, r = entry.partition("@")
+        if r and rev.get(stem) == r:
+            out.add(stem)
+    return out
+
+
 def context(hits):
     lines = ["Anamnesis recall — memories that may bear on this prompt (descriptions only; "
              "read the file if it's relevant, ignore it if not):"]
@@ -165,12 +181,14 @@ def main():
     session = str(data.get("session_id") or "none")
     state = os.environ.get("ANAMNESIS_RECALL_STATE") or os.path.join(memdir, ".index", "recall-seen")
     files = load_corpus(memdir, os.path.join(memdir, ".index", "recall-cache.json"))
-    hits = rank(prompt, files, skip=core_names(memdir) | load_seen(state, session), floor=_floor())
+    rev = {os.path.basename(p)[:-3]: _rev(e) for p, e in files.items()}
+    hits = rank(prompt, files, skip=core_names(memdir) | still_seen(load_seen(state, session), rev),
+                floor=_floor())
     if not hits:
         return
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
                                              "additionalContext": context(hits)}}), flush=True)
-    save_seen(state, session, [h[1] for h in hits])
+    save_seen(state, session, [f"{h[1]}@{rev[h[1]]}" for h in hits])
 
 
 # SessionStart after a compaction (or /clear): the recalled descriptions left

@@ -236,6 +236,17 @@ def test_session_start_hook_resets_on_compact(memdir):
     assert "van_brakes" in hook(memdir, q, session="c2"), "hook did not reset on compact"
 
 
+def test_edited_memory_offered_again(memdir):
+    corpus(memdir)
+    q = "did the minivan brake pedal hold test happen yet"
+    assert "van_brakes" in hook(memdir, q, session="r1")
+    assert "van_brakes" not in hook(memdir, q, session="r1")
+    time.sleep(0.01)
+    write(memdir, "van_brakes", "2000 Minivan low brake pedal, master cylinder REPLACED, holds now",
+          body="Hold test passed after the master cylinder swap.")
+    assert "REPLACED" in hook(memdir, q, session="r1"), "corrected memory stayed suppressed"
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     passed = 0

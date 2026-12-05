@@ -28,6 +28,7 @@ case "$cmd" in
   genindex) pyrun genindex.py "$@" ;;
   retire)   pyrun retire.py "$@" ;;
   check)    pyrun selfcheck.py "$ANAMNESIS_NODE" ;;
+  doctor)   pyrun doctor.py "$@" ;;
   sync)     exec "$SELF/bin/anamnesis-sync" "$@" ;;
   note)     case "${1:-}" in
               --show)  pyrun scratch.py show "$ANAMNESIS_NODE" ;;
@@ -51,6 +52,7 @@ anamnesis — plain-text long-term memory for AI agents
   anamnesis note "<text>" | --show | --clear   mid-session scratch ledger (SCRATCH.<node>.md)
   anamnesis miss "<what>" [--query Q] [--found SLUG]   log a recall miss (maint re-checks it)
   anamnesis maint [--maybe]              nightly self-audit + changelog
+  anamnesis doctor [--json] [--offline]   operational diagnosis, read-only; exit 0 ok/1 degraded/2 critical/3 unknown
   anamnesis check                        health: INDEX coverage, embeddings fresh, search smoke test, retired terms
   anamnesis retire <slug> [--by <slug>|--archive]   mark a memory superseded/archived
   anamnesis retire --check               audit superseded_by chains (cycles, missing, ends archived)
