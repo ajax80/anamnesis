@@ -30,6 +30,7 @@ case "$cmd" in
   retire)   pyrun retire.py "$@" ;;
   check)    pyrun selfcheck.py "$ANAMNESIS_NODE" ;;
   doctor)   pyrun doctor.py "$@" ;;
+  version|--version) cat "$SELF/VERSION" ;;
   sync)     exec "$SELF/bin/anamnesis-sync" "$@" ;;
   note)     case "${1:-}" in
               --show)  pyrun scratch.py show "$ANAMNESIS_NODE" ;;

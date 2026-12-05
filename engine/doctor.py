@@ -132,6 +132,8 @@ def c_semantic(ctx):
     if ctx.offline:
         return SKIPPED, "offline mode"
     import embed
+    if embed.DISABLED:
+        return SKIPPED, "disabled by configuration (ANAMNESIS_EMBED_BACKEND=none): keyword-only"
     if embed.BACKEND == "fastembed" and not os.path.isdir(embed.FASTEMBED_CACHE):
         return DEGRADED, f"fastembed model not cached at {embed.FASTEMBED_CACHE} (first use would download it); keyword retrieval still works"
     try:
@@ -335,8 +337,12 @@ def run(memdir, node, offline=False):
     # a proven impairment outranks an unknown; an unknown outranks "degraded"
     overall, code = (("CRITICAL", 2) if FAIL in st else ("UNKNOWN", 3) if ERROR in st
                      else ("DEGRADED", 1) if DEGRADED in st else ("HEALTHY", 0))
-    return {"node": node, "memdir": memdir, "offline": offline, "overall": overall, "exit": code,
-            "checks": out}
+    try:
+        version = open(os.path.join(ROOT, "VERSION")).read().strip()
+    except OSError:
+        version = "unknown"
+    return {"version": version, "node": node, "memdir": memdir, "offline": offline, "overall": overall,
+            "exit": code, "checks": out}
 
 
 SUMMARY = {
@@ -348,7 +354,7 @@ SUMMARY = {
 
 
 def render(rep):
-    lines = [f"anamnesis doctor — node {rep['node']} — {rep['memdir']}" + (" (offline)" if rep["offline"] else ""), ""]
+    lines = [f"anamnesis {rep['version']} doctor — node {rep['node']} — {rep['memdir']}" + (" (offline)" if rep["offline"] else ""), ""]
     w = max(len(c["title"]) for c in rep["checks"])
     for c in rep["checks"]:
         lines.append(f"  {c['status']:<8}  {c['title']:<{w}}  {c['detail']}")

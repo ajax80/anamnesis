@@ -140,7 +140,12 @@ fi
 {
   echo "# Overnight maintenance — $(date '+%F %H:%M') ($NODE)"
   echo
-  echo "**Changed:**"
+  # say when a model wrote it: the summary is generated text, not a record
+  if [ -n "$summary" ] && [ -n "$filestat" ] && ! printf '%s' "$summary" | grep -q '^- touched '; then
+    echo "**Changed:** *(summarized by a local model from file names and commit subjects; the git log is the record)*"
+  else
+    echo "**Changed:**"
+  fi
   printf '%s\n' "$summary"
   echo
   if [ "${#warn[@]}" -gt 0 ]; then

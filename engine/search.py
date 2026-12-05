@@ -2,7 +2,7 @@ import os, re, sys, math, numpy as np
 from collections import Counter
 from mem_common import MEMORY_DIR, LINK_RE, external_tag, parse_file, is_active, memory_files, tokens as _tokens
 from indexer import connect, from_blob, reindex, DB_PATH
-from embed import embed as default_embed
+from embed import embed as default_embed, DISABLED
 
 RRF_K = 60
 
@@ -43,7 +43,7 @@ def search(query, top=5, con=None, embed_fn=default_embed, memdir=MEMORY_DIR, in
         docs[path] = f"{meta[path][0]} {meta[path][0]} {meta[path][2]} {rec['body']}"
     rankings = [bm25_rank(query, docs)]
     emb = [p for p in meta if p in rows]
-    if emb:
+    if emb and not (DISABLED and embed_fn is default_embed):
         try:
             q = np.asarray(embed_fn(query), dtype=np.float32)
         except Exception as e:

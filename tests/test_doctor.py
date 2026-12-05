@@ -231,6 +231,8 @@ def test_unborn_repo_is_not_critical(d):
 
 
 def test_unwritable_lock_is_a_diagnosis_not_a_crash(d):
+    if os.geteuid() == 0:
+        return                      # root can write any file: the state cannot exist
     hub, node = brain(d)
     lock = os.path.join(node, ".git", "anamnesis-sync.lock")
     open(lock, "w").close()
@@ -246,6 +248,28 @@ def test_no_git_2_31_only_flags(d):
         code = "\n".join(l for l in open(os.path.join(ROOT, f)).read().splitlines()
                          if not l.lstrip().startswith("#"))
         assert "--path-format" not in code, f
+
+
+def test_keyword_only_by_choice_is_healthy_and_quiet(d):
+    # ANAMNESIS_EMBED_BACKEND=none is a supported mode: no DEGRADED, no stderr noise
+    hub, node = brain(d)
+    assert sync(d, node, hub).returncode == 0
+    envf = os.path.join(d, "n.env")
+    with open(envf, "w") as f:
+        f.write(f'ANAMNESIS_DIR="{node}"\nANAMNESIS_NODE="n"\nANAMNESIS_HUB_REMOTE="{hub}"\n'
+                'ANAMNESIS_EMBED_BACKEND="none"\n')
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANAMNESIS")}
+    env.update(ANAMNESIS_ENV=envf, XDG_STATE_HOME=os.path.join(d, "st"), HOME=d, ANAMNESIS_PYTHON=sys.executable)
+    a = os.path.join(ROOT, "bin", "anamnesis")
+    p = subprocess.run([a, "doctor", "--json"], env=env, capture_output=True, text=True, timeout=120)
+    rep = json.loads(p.stdout)
+    c = {x["id"]: x for x in rep["checks"]}
+    assert c["semantic"]["status"] == "SKIPPED" and "keyword-only" in c["semantic"]["detail"], c["semantic"]
+    assert rep["exit"] == 0, rep
+    p = subprocess.run([a, "search", "alpha memory"], env=env, capture_output=True, text=True)
+    assert "alpha" in p.stdout and p.stderr == "", (p.stdout, p.stderr)
+    p = subprocess.run([a, "index"], env=env, capture_output=True, text=True)
+    assert p.returncode == 0 and "keyword-only" in p.stdout, (p.returncode, p.stdout, p.stderr)
 
 
 # --- runner --------------------------------------------------------------
