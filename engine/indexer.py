@@ -19,13 +19,17 @@ def to_blob(vec):  return np.asarray(vec, dtype=np.float32).tobytes()
 def from_blob(b):  return np.frombuffer(b, dtype=np.float32)
 
 
+class EmbedUnavailable(Exception):
+    pass
+
+
 def reindex(con, memdir=MEMORY_DIR, embed_fn=default_embed, rebuild=False, strict=False):
     if rebuild:
         con.execute("DELETE FROM mem")
     existing = {r[0]: r[1] for r in con.execute("SELECT path, sha FROM mem")}
-    seen, changed = set(), 0
-    for path in memory_files(memdir):
-        seen.add(path)
+    paths = memory_files(memdir)
+    changed, failure = 0, None
+    for path in paths:
         sha = sha256_file(path)
         if not rebuild and existing.get(path) == sha:
             continue
@@ -35,19 +39,23 @@ def reindex(con, memdir=MEMORY_DIR, embed_fn=default_embed, rebuild=False, stric
         try:
             vec = embed_fn(payload)
         except Exception as e:
-            # search refreshes softly and ranks by keyword; the CLI (strict) must
-            # fail loudly, or maint reports "re-embedded 0" as a success
-            con.commit()
-            if strict:
-                raise
-            print(f"[anamnesis-index] embed backend unavailable ({e}); embeddings not updated", file=sys.stderr)
+            failure = e         # backend down: every later file would fail too
             break
         con.execute("INSERT OR REPLACE INTO mem VALUES (?,?,?,?,?,?)",
                     (path, rec["name"], rec["type"], rec["description"], sha, to_blob(vec)))
         changed += 1
-    for path in set(existing) - seen:
+    # Drop only rows whose file is gone, judged against the full listing:
+    # judging by "visited before a failure" wiped every row after it.
+    for path in set(existing) - set(paths):
         con.execute("DELETE FROM mem WHERE path=?", (path,))
     con.commit()
+    if failure is not None:
+        msg = f"{type(failure).__name__}: {failure}; {changed} file(s) re-embedded before it"
+        # search refreshes softly and ranks by keyword; the CLI (strict) must
+        # fail loudly, or maint reports "re-embedded 0" as a success
+        if strict:
+            raise EmbedUnavailable(msg) from failure
+        print(f"[anamnesis-index] embed backend unavailable ({msg}); embeddings not updated", file=sys.stderr)
     return changed
 
 
@@ -56,6 +64,6 @@ if __name__ == "__main__":
     con = connect()
     try:
         n = reindex(con, rebuild=rebuild, strict=True)
-    except Exception as e:
-        sys.exit(f"[anamnesis-index] embed backend unavailable ({type(e).__name__}: {e}); embeddings not updated")
+    except EmbedUnavailable as e:
+        sys.exit(f"[anamnesis-index] embed backend unavailable ({e})")
     print(f"[anamnesis-index] re-embedded {n} file(s){' (full rebuild)' if rebuild else ''}")

@@ -436,8 +436,11 @@ def run_maint(d, node_dir, url):
                 f'ANAMNESIS_OLLAMA_GEN_URL="http://127.0.0.1:9/none"\nANAMNESIS_PYTHON="{sys.executable}"\n')
     env = {k: v for k, v in os.environ.items() if not k.startswith("ANAMNESIS")}
     env.update(ANAMNESIS_ENV=envf, XDG_STATE_HOME=os.path.join(d, "st"), HOME=d)
-    subprocess.run([os.path.join(ROOT, "bin", "anamnesis-maint")], env=env, capture_output=True, timeout=120)
-    return open(os.path.join(node_dir, "_maint.md")).read()
+    p = subprocess.run([os.path.join(ROOT, "bin", "anamnesis-maint")], env=env, capture_output=True,
+                       text=True, timeout=120)
+    report = os.path.join(node_dir, "_maint.md")
+    assert p.returncode == 0 and os.path.exists(report), (p.returncode, p.stderr)
+    return open(report).read()
 
 
 def test_every_node_reembeds_but_only_index_node_writes_index(d):
@@ -461,7 +464,7 @@ def test_dead_backend_says_so(d):
     with open(os.path.join(node_dir, "one.md"), "w") as f:
         f.write("---\nname: one\ndescription: memory one description long enough\nmetadata:\n  type: project\n---\nbody\n")
     report = run_maint(d, node_dir, "http://127.0.0.1:9/none")
-    assert "embeddings not refreshed" in report, report
+    assert "embeddings not refreshed" in report and "URLError" in report, report
 
 
 def main():

@@ -47,11 +47,13 @@ set -- $(wc -l -c MEMORY.md 2>/dev/null); bytes="${2:-0}"
 
 # 2. Re-embed on every node: embeddings are node-local and gitignored, so this
 # never causes commit churn, and a node that skips it drifts stale.
-if reidx="$(PYTHONPATH="$ENGINE" "$PY" "$ENGINE/indexer.py" 2>/dev/null)"; then
+ierr="$(mktemp)"
+if reidx="$(PYTHONPATH="$ENGINE" "$PY" "$ENGINE/indexer.py" 2>"$ierr")"; then
   note+=("mem-index: ${reidx#*re-embedded }")
-else
-  note+=("embeddings not refreshed: semantic backend unavailable (keyword search unaffected)")
+else   # the real reason, not a guess: a missing numpy or a locked db is not a dead backend
+  note+=("embeddings not refreshed (keyword search unaffected): $(tail -1 "$ierr" | sed 's/^\[anamnesis-index\] //')")
 fi
+rm -f "$ierr"
 
 # 2'. Regenerate the derived INDEX.md (only on the designated index node, if set:
 # it is committed, so one writer avoids churn)
