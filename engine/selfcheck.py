@@ -26,6 +26,14 @@ def check(memdir=MEMORY_DIR, node=None):
                 warn.append(f"search smoke test: '{os.path.basename(probe)}' not in top 3 for its own description.")
     except Exception as e:
         warn.append(f"semantic search BROKEN: {type(e).__name__}: {e}")
+    srcs = {}
+    for p in files:
+        try:
+            s = parse_file(p)["source"] or "unlabelled"
+        except Exception:
+            continue
+        srcs[s] = srcs.get(s, 0) + 1
+    note.append("provenance: " + ", ".join(f"{n} {k}" for k, n in sorted(srcs.items(), key=lambda kv: -kv[1])))
     terms_file = os.path.join(memdir, "_retired_terms.txt")
     if os.path.exists(terms_file):
         surfaces = {"MEMORY.md": os.path.join(memdir, "MEMORY.md")}

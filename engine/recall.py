@@ -8,7 +8,7 @@
 # No numpy, no embed backend: it runs on every prompt.
 import os, re, sys, json, math, time
 from collections import Counter
-from mem_common import MEMORY_DIR, LINK_RE, memory_files, parse_file, is_active, tokens
+from mem_common import MEMORY_DIR, LINK_RE, EXTERNAL_NOTE, memory_files, parse_file, is_active, tokens
 
 TOP = 3
 # raw BM25, name counted twice. Calibrated 2026-11 on a real brain (~470
@@ -18,7 +18,7 @@ FLOOR = 10.0
 MIN_TERMS = 2               # distinct query words a hit must share...
 RARE_DF = 3                 # ...unless the one it shares is this rare (a name, like a pet's)
 K1, B = 1.5, 0.75
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 # common words carry no topic; BM25's idf alone still lets them add up on long prompts
 STOP = set("""a about after again all also am an and any are as at be been before being but by can
 could did do does doing don done for from get got had has have having he her here him his how i if
@@ -55,9 +55,10 @@ def load_corpus(memdir, cache_path):
                 name = str(rec["name"] or "")
                 toks = tokens(f"{name} {name} {rec['description'] or ''} {rec['body']}")
                 e = {"key": key, "type": str(rec["type"] or ""), "desc": str(rec["description"] or ""),
-                     "active": is_active(rec), "len": len(toks), "tf": dict(Counter(toks))}
+                     "src": rec["source"] or "", "active": is_active(rec), "len": len(toks),
+                     "tf": dict(Counter(toks))}
             except Exception:
-                e = {"key": key, "type": "", "desc": "", "active": False, "len": 0, "tf": {}}
+                e = {"key": key, "type": "", "desc": "", "src": "", "active": False, "len": 0, "tf": {}}
             dirty = True
         files[path] = e
     if dirty or len(files) != len(old):
@@ -90,7 +91,7 @@ def rank(prompt, files, skip=(), top=TOP, floor=FLOOR):
             idf = math.log(1 + (n - df[w] + 0.5) / (df[w] + 0.5))
             sc += idf * tf[w] * (K1 + 1) / (tf[w] + K1 * (1 - B + B * e["len"] / avg))
         if sc >= floor:
-            hits.append((sc, stem, e["type"], e["desc"], path))
+            hits.append((sc, stem, e["type"], e["desc"], path, e.get("src", "")))
     hits.sort(key=lambda h: h[0], reverse=True)
     return hits[:top]
 
@@ -139,8 +140,9 @@ def save_seen(state_dir, session, stems):
 def context(hits):
     lines = ["Anamnesis recall — memories that may bear on this prompt (descriptions only; "
              "read the file if it's relevant, ignore it if not):"]
-    for _, name, typ, desc, path in hits:
-        lines.append(f"- {name} ({typ or '?'}) — {desc}\n  {path}")
+    for _, name, typ, desc, path, src in hits:
+        tag = f" [{EXTERNAL_NOTE}]" if src == "external" else ""
+        lines.append(f"- {name} ({typ or '?'}){tag} — {desc}\n  {path}")
     return "\n".join(lines)
 
 

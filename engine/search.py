@@ -1,6 +1,6 @@
 import os, re, sys, math, numpy as np
 from collections import Counter
-from mem_common import MEMORY_DIR, LINK_RE, parse_file, is_active, memory_files, tokens as _tokens
+from mem_common import MEMORY_DIR, LINK_RE, EXTERNAL_NOTE, parse_file, is_active, memory_files, tokens as _tokens
 from indexer import connect, from_blob, reindex, DB_PATH
 from embed import embed as default_embed
 
@@ -87,7 +87,12 @@ def grep_fallback(query, top=5, memdir=MEMORY_DIR, include_archived=False):
 
 
 def format_result(score, name, typ, desc, path):
-    return f"[{score:.2f}] {name} ({typ})\n       {desc}\n       {path}"
+    try:
+        src = parse_file(path)["source"]
+    except Exception:
+        src = None
+    tag = f" [{EXTERNAL_NOTE}]" if src == "external" else ""
+    return f"[{score:.2f}] {name} ({typ}){tag}\n       {desc}\n       {path}"
 
 
 def run(query, top=5, include_archived=False, links=False):
