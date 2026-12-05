@@ -294,6 +294,109 @@ def test_first_node_seeds_an_empty_hub(d):
     assert "a.md" in hub_files(hub), hub_files(hub)
 
 
+def test_key_added_then_removed_in_unpushed_history_refused(d):
+    # net diff is clean, but the push would publish commit A with the key in it
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "k.md"), "w").write(KEY + "\n")
+    git(node, "add", "k.md"); git(node, "commit", "-qm", "A: oops")
+    open(os.path.join(node, "k.md"), "w").write("clean\n")
+    git(node, "commit", "-qam", "B: remove it")
+    p = run_sync(d, node, hub)
+    assert p.returncode == 1 and "unpushed commit" in p.stderr, p.stderr
+    assert "k.md" not in hub_files(hub)
+
+
+def failing_git(d, when):
+    # a git that fails only for the scan's own command
+    real = subprocess.run(["sh", "-c", "command -v git"], capture_output=True, text=True).stdout.strip()
+    binp = os.path.join(d, "fakebin"); os.makedirs(binp, exist_ok=True)
+    with open(os.path.join(binp, "git"), "w") as f:
+        f.write(f'#!/bin/sh\ncase "$*" in {when}) exit 1 ;; esac\nexec {real} "$@"\n')
+    os.chmod(os.path.join(binp, "git"), 0o755)
+    return binp
+
+
+def run_sync_env(d, node, hub, **extra):
+    envf = os.path.join(d, "n.env")
+    with open(envf, "w") as f:
+        f.write(f'ANAMNESIS_DIR="{node}"\nANAMNESIS_NODE="n"\nANAMNESIS_HUB_REMOTE="{hub}"\n')
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANAMNESIS")}
+    env.update(ANAMNESIS_ENV=envf, XDG_STATE_HOME=os.path.join(d, "st"), HOME=d, **extra)
+    return subprocess.run([os.path.join(ROOT, "bin", "anamnesis-sync")], env=env, capture_output=True, text=True)
+
+
+def test_failed_staged_scan_is_not_clean(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "a.md"), "w").write("fine\n")
+    binp = failing_git(d, '"diff --cached -U0 "*')
+    p = run_sync_env(d, node, hub, PATH=binp + os.pathsep + os.environ["PATH"])
+    assert p.returncode == 1 and "scan failed" in p.stderr, p.stderr
+    assert "a.md" not in hub_files(hub)
+
+
+def test_failed_history_scan_is_not_clean(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "a.md"), "w").write("fine\n")
+    git(node, "add", "a.md"); git(node, "commit", "-qm", "hand-made")
+    binp = failing_git(d, '"log -p "*')
+    p = run_sync_env(d, node, hub, PATH=binp + os.pathsep + os.environ["PATH"])
+    assert p.returncode == 1 and "scan" in p.stderr and "failed" in p.stderr, p.stderr
+    assert "a.md" not in hub_files(hub)
+
+
+def test_concurrent_sync_waits_then_reports(d):
+    hub, node = node_with_hub(d)
+    lock = os.path.join(node, ".git", "anamnesis-sync.lock")
+    holder = subprocess.Popen(["flock", "-o", lock, "sleep", "30"])   # -o: sleep doesn't hold it
+    try:
+        time.sleep(0.3)
+        p = run_sync_env(d, node, hub, ANAMNESIS_SYNC_LOCK_WAIT="1")
+        assert p.returncode == 1 and "another sync" in p.stderr, p.stderr
+    finally:
+        holder.kill(); holder.wait()
+    t = time.time()
+    assert run_sync_env(d, node, hub, ANAMNESIS_SYNC_LOCK_WAIT="2").returncode == 0
+    assert time.time() - t < 2, "lock still held after its holder died"
+
+
+def test_lock_not_leaked_to_long_lived_children(d):
+    # a git hook that leaves a daemon behind stands in for ssh ControlPersist / gc --auto
+    hub, node = node_with_hub(d)
+    hook = os.path.join(node, ".git", "hooks", "post-commit")
+    with open(hook, "w") as f:
+        f.write(f"#!/bin/sh\nsleep 30 >/dev/null 2>&1 &\necho $! >>{os.path.join(d, 'daemons')}\n")
+    os.chmod(hook, 0o755)
+    open(os.path.join(node, "a.md"), "w").write("x\n")
+    try:
+        assert run_sync_env(d, node, hub).returncode == 0
+        open(os.path.join(node, "b.md"), "w").write("y\n")
+        p = run_sync_env(d, node, hub, ANAMNESIS_SYNC_LOCK_WAIT="2")
+        assert p.returncode == 0, "lock held by a child that outlived the sync: " + p.stderr
+    finally:
+        # by pid, never pkill -f: a pattern also matches whatever shell ran the tests
+        for pid in open(os.path.join(d, "daemons")).read().split():
+            try:
+                os.kill(int(pid), 9)
+            except ProcessLookupError:
+                pass
+
+
+def test_bad_lock_wait_is_not_reported_as_contention(d):
+    hub, node = node_with_hub(d)
+    p = run_sync_env(d, node, hub, ANAMNESIS_SYNC_LOCK_WAIT="abc")
+    assert p.returncode == 1 and "flock failed" in p.stderr and "another sync" not in p.stderr, p.stderr
+
+
+def test_secret_in_non_ascii_filename_refused_before_commit(d):
+    hub, node = node_with_hub(d)
+    open(os.path.join(node, "café.md"), "w").write(KEY + "\n")
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=node, capture_output=True, text=True).stdout
+    p = run_sync_env(d, node, hub)
+    assert p.returncode == 1 and "refusing to commit" in p.stderr, p.stderr
+    after = subprocess.run(["git", "rev-parse", "HEAD"], cwd=node, capture_output=True, text=True).stdout
+    assert head == after, "key committed locally before being caught"
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     passed = 0
