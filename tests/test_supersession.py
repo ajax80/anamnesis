@@ -144,6 +144,25 @@ def test_check_unparseable_target_not_called_missing(memdir):
     assert "missing" not in out and "new.md: unparseable" in out, out
 
 
+def test_backend_failure_keeps_other_embeddings(memdir):
+    for n in "abcd":
+        write(memdir, n, f"{n} memory description long enough")
+    con = indexer.connect(os.path.join(memdir, ".index", "t.db"))
+    indexer.reindex(con, memdir=memdir, embed_fn=fake_embed)
+    write(memdir, "b", "b memory description changed now")
+    os.remove(os.path.join(memdir, "d.md"))
+    def dead(_):
+        raise ConnectionError("backend down")
+    indexer.reindex(con, memdir=memdir, embed_fn=dead)               # search's soft refresh
+    rows = {os.path.basename(r[0]) for r in con.execute("SELECT path FROM mem")}
+    assert rows == {"a.md", "b.md", "c.md"}, f"rows after a failed refresh: {rows}"
+    try:
+        indexer.reindex(con, memdir=memdir, embed_fn=dead, strict=True)
+        raise AssertionError("strict reindex did not raise")
+    except indexer.EmbedUnavailable as e:
+        assert "0 file(s) re-embedded" in str(e), e
+
+
 # --- runner --------------------------------------------------------------
 
 def main():

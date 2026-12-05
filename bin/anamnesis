@@ -8,7 +8,8 @@ ENGINE="$SELF/engine"
 
 # Load config from the first file that exists (explicit env wins).
 for cfg in "${ANAMNESIS_ENV:-}" "$HOME/.config/anamnesis/anamnesis.env" "$SELF/anamnesis.env"; do
-  [ -n "$cfg" ] && [ -f "$cfg" ] && . "$cfg" && break
+  # set -a: the env file's plain VAR= lines must reach the python engine too
+  [ -n "$cfg" ] && [ -f "$cfg" ] && { set -a; . "$cfg"; set +a; break; }
 done
 
 export ANAMNESIS_DIR="${ANAMNESIS_DIR:-$HOME/.anamnesis}"

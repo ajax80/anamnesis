@@ -221,7 +221,8 @@ git clone <hub> ~/.anamnesis                       # your hub, e.g. a bare repo 
 git -C ~/.anamnesis config user.name  "<node>"     # REQUIRED: with no identity every
 git -C ~/.anamnesis config user.email "<node>@fleet.lan"   # auto-commit fails silently
 # config: ANAMNESIS_NODE=<node>, ANAMNESIS_HUB_REMOTE=<hub>, and on every node
-# but one, ANAMNESIS_INDEX_NODE=<that one> (one node regenerates INDEX + embeddings)
+# but one, ANAMNESIS_INDEX_NODE=<that one> (one node regenerates the committed
+# INDEX.md; every node keeps its own embeddings fresh)
 ```
 
 `ANAMNESIS_HUB_REMOTE` is a remote name or the hub's URL; sync uses that one
