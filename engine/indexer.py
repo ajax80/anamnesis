@@ -9,7 +9,8 @@ SCHEMA = ("CREATE TABLE IF NOT EXISTS mem "
 
 
 def connect(db_path=DB_PATH):
-    os.makedirs(os.path.dirname(db_path), exist_ok=True)
+    if db_path != ":memory:":
+        os.makedirs(os.path.dirname(db_path), exist_ok=True)
     con = sqlite3.connect(db_path)
     con.execute(SCHEMA)
     return con
@@ -63,10 +64,10 @@ def reindex(con, memdir=MEMORY_DIR, embed_fn=default_embed, rebuild=False, stric
 
 if __name__ == "__main__":
     rebuild = "--rebuild" in sys.argv[1:]
-    con = connect()
-    if DISABLED:
+    if DISABLED:                        # before connect(): keyword-only creates no index db
         print("[anamnesis-index] semantic disabled (ANAMNESIS_EMBED_BACKEND=none): keyword-only, nothing to embed")
         sys.exit(0)
+    con = connect()
     try:
         n = reindex(con, rebuild=rebuild, strict=True)
     except EmbedUnavailable as e:

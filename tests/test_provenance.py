@@ -79,7 +79,7 @@ def test_selfcheck_counts_sources(d):
     write(d, "b", "b description long enough", source="user")
     write(d, "c", "c description long enough")
     real = selfcheck.connect
-    selfcheck.connect = lambda: indexer.connect(os.path.join(d, ".index", "t.db"))   # never the real brain
+    selfcheck.connect = lambda *a: indexer.connect(os.path.join(d, ".index", "t.db"))   # never the real brain
     try:
         _, note = selfcheck.check(memdir=d)
     finally:
@@ -112,7 +112,7 @@ def test_search_links_tag_external(d):
     con = indexer.connect(os.path.join(d, "t.db"))
     indexer.reindex(con, memdir=d, embed_fn=fake_embed, rebuild=True)
     saved = search.connect, search.reindex, search.search, search.linked
-    search.connect, search.reindex = (lambda: con), (lambda c: None)
+    search.connect, search.reindex = (lambda *a: con), (lambda c: None)
     search.search = lambda q, **k: saved[2](q, con=con, embed_fn=fake_embed, memdir=d, top=k.get("top", 5))
     search.linked = lambda p: saved[3](p, memdir=d)
     out = io.StringIO()
@@ -127,7 +127,7 @@ def test_search_links_tag_external(d):
 
 def test_selfcheck_quiet_on_empty_brain(d):
     real = selfcheck.connect
-    selfcheck.connect = lambda: indexer.connect(os.path.join(d, ".index", "t.db"))
+    selfcheck.connect = lambda *a: indexer.connect(os.path.join(d, ".index", "t.db"))
     try:
         _, note = selfcheck.check(memdir=d)
     finally:

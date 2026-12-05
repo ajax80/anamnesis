@@ -230,9 +230,13 @@ def test_unborn_repo_is_not_critical(d):
     assert rep["exit"] == 0, rep
 
 
+class Skip(Exception):
+    pass
+
+
 def test_unwritable_lock_is_a_diagnosis_not_a_crash(d):
     if os.geteuid() == 0:
-        return                      # root can write any file: the state cannot exist
+        raise Skip("root can write any file: the state cannot exist")
     hub, node = brain(d)
     lock = os.path.join(node, ".git", "anamnesis-sync.lock")
     open(lock, "w").close()
@@ -270,23 +274,33 @@ def test_keyword_only_by_choice_is_healthy_and_quiet(d):
     assert "alpha" in p.stdout and p.stderr == "", (p.stdout, p.stderr)
     p = subprocess.run([a, "index"], env=env, capture_output=True, text=True)
     assert p.returncode == 0 and "keyword-only" in p.stdout, (p.returncode, p.stdout, p.stderr)
+    assert not os.path.exists(os.path.join(node, ".index", "mem.db")), "keyword-only index created a db"
+    envb = dict(env)
+    with open(envf, "a") as f:
+        f.write('ANAMNESIS_EMBED_BACKEND="None"\n')       # any case means the same
+    rep = json.loads(subprocess.run([a, "doctor", "--json"], env=envb, capture_output=True, text=True).stdout)
+    assert {x["id"]: x for x in rep["checks"]}["semantic"]["status"] == "SKIPPED", rep
 
 
 # --- runner --------------------------------------------------------------
 
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
-    passed = 0
+    passed = skipped = 0
     for t in tests:
         with tempfile.TemporaryDirectory() as d:
             try:
                 t(d)
                 print(f"  PASS {t.__name__}")
                 passed += 1
+            except Skip as e:
+                print(f"  SKIP {t.__name__}: {e}")
+                skipped += 1
             except Exception as e:
                 print(f"  FAIL {t.__name__}: {type(e).__name__}: {e}")
-    print(f"\n{passed}/{len(tests)} passed")
-    sys.exit(0 if passed == len(tests) else 1)
+    # a skip is not a pass: it is reported apart and excluded from the passed count
+    print(f"\n{passed}/{len(tests)} passed" + (f", {skipped} skipped" if skipped else ""))
+    sys.exit(0 if passed + skipped == len(tests) else 1)
 
 
 if __name__ == "__main__":

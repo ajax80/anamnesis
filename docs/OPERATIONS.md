@@ -22,12 +22,16 @@ of `$ANAMNESIS_DIR`, or a periodic `git bundle create memory.bundle --all`).
 
 ## Recovery
 
-**A node is lost.** Clone the hub again, then set the identity and the config:
+**A node is lost.** Clone the hub again, then restore the git identity and the
+config file (from your backup, or rebuilt as in the README's "Adding a fleet
+node": `ANAMNESIS_NODE`, `ANAMNESIS_HUB_REMOTE`, and on every node but one
+`ANAMNESIS_INDEX_NODE`):
 
 ```bash
 git clone <hub> ~/.anamnesis
 git -C ~/.anamnesis config user.name "<node>"
 git -C ~/.anamnesis config user.email "<node>@fleet.lan"
+cp <backup>/anamnesis.env ~/.config/anamnesis/anamnesis.env
 anamnesis index        # rebuild this node's embeddings (skip if keyword-only)
 anamnesis doctor
 ```
@@ -41,6 +45,10 @@ git -C <memdir> remote set-url origin <new-hub>   # on every node
 anamnesis sync && anamnesis doctor                # on every node
 ```
 
+If `ANAMNESIS_HUB_REMOTE` holds the hub's URL rather than a remote name, change it
+to the new URL in each node's config too. Otherwise sync refuses: no remote
+matches the old URL.
+
 **Doctor says "interrupted rebase in progress" (CRITICAL).** A sync hit a conflict
 and stopped. No later sync can run until it is resolved, and none will try.
 
@@ -49,10 +57,11 @@ cp -a <memdir> /tmp/memory-before-fix      # keep a copy before touching anythin
 cd <memdir> && git status                  # the conflicted files are listed
 ```
 
-Decide per file. A `NOW.<node>.md` conflict is usually best resolved by taking
-the hub's version, which is newer: `git checkout --ours <file>` (during a rebase,
-"ours" is the hub side). Before discarding the local side, check whether it holds
-anything the hub lacks. Then `git add <file> && git rebase --continue`, or
+Decide per file, and read both sides before discarding either. During a rebase,
+`git checkout --ours <file>` takes the hub's side and `--theirs` takes this node's
+unpushed side. Another node's `NOW` file is usually newest on the hub. This
+node's **own** `NOW` file is usually newest locally, since it is the close-out
+that has not reached the hub yet. Then `git add <file> && git rebase --continue`, or
 `git rebase --abort` to back out. Finish with `anamnesis sync` and
 `anamnesis doctor`.
 

@@ -2,7 +2,7 @@ import os, json, urllib.request
 
 OLLAMA_URL = os.environ.get("ANAMNESIS_OLLAMA_URL", "http://localhost:11434/api/embeddings")
 MODEL = os.environ.get("ANAMNESIS_EMBED_MODEL", "nomic-embed-text")
-BACKEND = os.environ.get("ANAMNESIS_EMBED_BACKEND", "ollama")
+BACKEND = os.environ.get("ANAMNESIS_EMBED_BACKEND", "ollama").strip().lower()
 FASTEMBED_MODEL = os.environ.get("ANAMNESIS_FASTEMBED_MODEL", "nomic-ai/nomic-embed-text-v1.5")
 FASTEMBED_CACHE = os.path.expanduser(os.environ.get("ANAMNESIS_FASTEMBED_CACHE", "~/.cache/anamnesis/fastembed"))
 # "none": keyword-only by choice, a supported mode, not a failure to report

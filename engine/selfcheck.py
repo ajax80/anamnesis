@@ -1,6 +1,6 @@
 import os, re, sys
 from mem_common import MEMORY_DIR, memory_files, parse_file, sha256_file, is_active
-from indexer import connect
+from indexer import connect, DB_PATH
 from embed import DISABLED
 
 
@@ -12,7 +12,7 @@ def check(memdir=MEMORY_DIR, node=None):
     missing = [os.path.basename(p) for p in files if f"`{os.path.basename(p)}`" not in listed]
     if missing:
         warn.append(f"INDEX.md missing {len(missing)} file(s) (e.g. {', '.join(missing[:3])}) — genindex not running?")
-    con = connect()
+    con = connect(":memory:" if DISABLED else DB_PATH)
     db = dict(con.execute("SELECT path, sha FROM mem").fetchall())
     stale = [] if DISABLED else [p for p in files if db.get(p) != sha256_file(p)]
     if stale:
