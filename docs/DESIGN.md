@@ -100,10 +100,31 @@ Silent failure is the enemy: a memory system that rots quietly is worse than
 none, so each layer is checked, not assumed. It
 writes `_maint.md`, which surfaces at the next session start.
 
+## Invariants
+
+Rules the code holds, each learned from a real defect:
+
+1. **A failure to establish safety is not evidence of safety.** The secret scan has
+   three outcomes, not two: clean (sync proceeds), found (refuse), failed (refuse
+   and say why). A scan whose own git command failed once read as clean.
+2. **A failure to refresh information is not evidence of its absence.** A dead
+   embed backend once made the indexer's cleanup delete every embedding after
+   the failing file. Cleanup now judges only by what is gone from disk. The rule
+   covers sync, indexing, maintenance and any future history view: an
+   unreachable source never deletes what is already known.
+3. **Diagnosis never changes what it diagnoses.** `doctor` writes nothing to the
+   memory directory or its repo (tested byte-for-byte), and its retrieval check
+   runs on a throwaway corpus.
+4. **Doubt fails toward caution.** An unknown or misspelt `source:` is treated as
+   external; an ambiguous hub refuses to sync; a scanner that cannot run refuses.
+5. **Memory goes only where the config says.** Sync resolves one hub remote and
+   uses it for every operation, and stages only memories, heartbeats and files a
+   human chose to track.
+
 ## Dependencies
 
-- **Core:** bash + git + python3 + `pyyaml` + `numpy`. No network, no model;
-  keyword search works.
+- **Core:** bash + git ≥ 2.30 + python3 ≥ 3.9 + `pyyaml` + `numpy` (+ `flock` for
+  sync). No network, no model; keyword search works.
 - **Semantic (optional):** Ollama with `nomic-embed-text` (HTTP), or `fastembed`
   in-process (`ANAMNESIS_EMBED_BACKEND=fastembed`). No torch, no GPU.
 - **Changelog (optional):** `jq`, `curl`, any Ollama chat model.

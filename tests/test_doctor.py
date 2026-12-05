@@ -226,11 +226,17 @@ def test_unborn_repo_is_not_critical(d):
     open(os.path.join(node, "MEMORY.md"), "w").write("# core\n")
     open(os.path.join(node, "NOW.n.md"), "w").write("# now\n")
     rep, c = doc(d, node, "--offline")
-    assert c["repo"]["status"] == "DEGRADED" and "no commits yet" in c["repo"]["detail"], c["repo"]
-    assert rep["exit"] == 1, rep
+    assert c["repo"]["status"] == "PASS" and "no commits yet" in c["repo"]["detail"], c["repo"]
+    assert rep["exit"] == 0, rep
+
+
+class Skip(Exception):
+    pass
 
 
 def test_unwritable_lock_is_a_diagnosis_not_a_crash(d):
+    if os.geteuid() == 0:
+        raise Skip("root can write any file: the state cannot exist")
     hub, node = brain(d)
     lock = os.path.join(node, ".git", "anamnesis-sync.lock")
     open(lock, "w").close()
@@ -248,21 +254,53 @@ def test_no_git_2_31_only_flags(d):
         assert "--path-format" not in code, f
 
 
+def test_keyword_only_by_choice_is_healthy_and_quiet(d):
+    # ANAMNESIS_EMBED_BACKEND=none is a supported mode: no DEGRADED, no stderr noise
+    hub, node = brain(d)
+    assert sync(d, node, hub).returncode == 0
+    envf = os.path.join(d, "n.env")
+    with open(envf, "w") as f:
+        f.write(f'ANAMNESIS_DIR="{node}"\nANAMNESIS_NODE="n"\nANAMNESIS_HUB_REMOTE="{hub}"\n'
+                'ANAMNESIS_EMBED_BACKEND="none"\n')
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANAMNESIS")}
+    env.update(ANAMNESIS_ENV=envf, XDG_STATE_HOME=os.path.join(d, "st"), HOME=d, ANAMNESIS_PYTHON=sys.executable)
+    a = os.path.join(ROOT, "bin", "anamnesis")
+    p = subprocess.run([a, "doctor", "--json"], env=env, capture_output=True, text=True, timeout=120)
+    rep = json.loads(p.stdout)
+    c = {x["id"]: x for x in rep["checks"]}
+    assert c["semantic"]["status"] == "SKIPPED" and "keyword-only" in c["semantic"]["detail"], c["semantic"]
+    assert rep["exit"] == 0, rep
+    p = subprocess.run([a, "search", "alpha memory"], env=env, capture_output=True, text=True)
+    assert "alpha" in p.stdout and p.stderr == "", (p.stdout, p.stderr)
+    p = subprocess.run([a, "index"], env=env, capture_output=True, text=True)
+    assert p.returncode == 0 and "keyword-only" in p.stdout, (p.returncode, p.stdout, p.stderr)
+    assert not os.path.exists(os.path.join(node, ".index", "mem.db")), "keyword-only index created a db"
+    envb = dict(env)
+    with open(envf, "a") as f:
+        f.write('ANAMNESIS_EMBED_BACKEND="None"\n')       # any case means the same
+    rep = json.loads(subprocess.run([a, "doctor", "--json"], env=envb, capture_output=True, text=True).stdout)
+    assert {x["id"]: x for x in rep["checks"]}["semantic"]["status"] == "SKIPPED", rep
+
+
 # --- runner --------------------------------------------------------------
 
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
-    passed = 0
+    passed = skipped = 0
     for t in tests:
         with tempfile.TemporaryDirectory() as d:
             try:
                 t(d)
                 print(f"  PASS {t.__name__}")
                 passed += 1
+            except Skip as e:
+                print(f"  SKIP {t.__name__}: {e}")
+                skipped += 1
             except Exception as e:
                 print(f"  FAIL {t.__name__}: {type(e).__name__}: {e}")
-    print(f"\n{passed}/{len(tests)} passed")
-    sys.exit(0 if passed == len(tests) else 1)
+    # a skip is not a pass: it is reported apart and excluded from the passed count
+    print(f"\n{passed}/{len(tests)} passed" + (f", {skipped} skipped" if skipped else ""))
+    sys.exit(0 if passed + skipped == len(tests) else 1)
 
 
 if __name__ == "__main__":

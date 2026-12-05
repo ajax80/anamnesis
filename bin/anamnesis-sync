@@ -10,7 +10,7 @@ for cfg in "${ANAMNESIS_ENV:-}" "$HOME/.config/anamnesis/anamnesis.env" "$SELF/a
   [ -n "$cfg" ] && [ -f "$cfg" ] && . "$cfg" && break
 done
 MEM="${ANAMNESIS_DIR:-$HOME/.anamnesis}"
-NODE="${ANAMNESIS_NODE:-$(hostname)}"
+NODE="${ANAMNESIS_NODE:-$(uname -n)}"
 BRANCH="${ANAMNESIS_HUB_BRANCH:-main}"
 
 cd "$MEM" 2>/dev/null || exit 0

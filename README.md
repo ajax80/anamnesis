@@ -91,7 +91,8 @@ cd ~/projects/anamnesis
 python3 -m pip install -r requirements.txt
 #   or from the distro: dnf install python3-pyyaml python3-numpy  (apt: python3-yaml python3-numpy)
 
-# Semantic search — pick ONE backend (or skip it; keyword search still works):
+# Semantic search — pick ONE backend, or run keyword-only:
+#   ANAMNESIS_EMBED_BACKEND=none in your config (supported, quiet, healthy in doctor)
 #   a) Ollama (a daemon you may already run):
 ollama pull nomic-embed-text
 #   b) fastembed (in-process, no daemon; ~520MB model fetched on first use):
@@ -113,7 +114,7 @@ Then seed your memory directory from the samples:
 ```bash
 mkdir -p ~/.anamnesis           # or wherever ANAMNESIS_DIR points
 cp samples/MEMORY.md samples/*-example.md ~/.anamnesis/
-cp samples/NOW.example.md ~/.anamnesis/NOW.$(hostname).md
+cp samples/NOW.example.md ~/.anamnesis/NOW.$(uname -n).md
 cd ~/.anamnesis && git init      # your private memory repo
 ```
 
@@ -265,15 +266,23 @@ failing quietly, for example one stuck in a rebase conflict, shows up right ther
 
 ## Dependencies
 
-- **Core:** `bash`, `git`, `python3`, `pyyaml`, `numpy`. No network, no model —
-  INDEX, grep and BM25 keyword search all work. Every node needs both, sync-only
-  backups included: without numpy, `anamnesis search` fails outright.
+- **Core:** `bash`, `git` ≥ 2.30, `python3` ≥ 3.9, `pyyaml`, `numpy`, and `flock`
+  (util-linux) for fleet sync. No network, no model: INDEX, grep and BM25 keyword
+  search all work. Every node needs both Python packages, sync-only backups
+  included: without numpy, `anamnesis search` fails outright. Release-tested on
+  Debian 11 (git 2.30.2, Python 3.9.2), Fedora 43 and Fedora 44; macOS untested.
 - **Semantic (optional):** Ollama running `nomic-embed-text` (pure HTTP), or
   `fastembed` for the same model in-process (ONNX, CPU, no daemon). No torch, no GPU.
 - **Overnight changelog (optional):** `jq`, `curl`, any local chat model.
 
 Each heavier layer degrades cleanly to a lighter one. Embed backend down? Search
 keeps ranking by keyword. No `jq`? The changelog becomes a file list.
+
+## Operations, security boundaries, limitations
+
+[`docs/OPERATIONS.md`](docs/OPERATIONS.md): backup and recovery, what Anamnesis
+does and does not protect, and the known limitations. Release notes:
+[`CHANGELOG.md`](CHANGELOG.md).
 
 ## License
 

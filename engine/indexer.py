@@ -1,6 +1,6 @@
 import os, sys, sqlite3, numpy as np
 from mem_common import MEMORY_DIR, memory_files, parse_file, sha256_file
-from embed import build_payload, embed as default_embed
+from embed import build_payload, embed as default_embed, DISABLED
 
 INDEX_DIR = os.path.join(MEMORY_DIR, ".index")
 DB_PATH = os.path.join(INDEX_DIR, "mem.db")
@@ -9,7 +9,8 @@ SCHEMA = ("CREATE TABLE IF NOT EXISTS mem "
 
 
 def connect(db_path=DB_PATH):
-    os.makedirs(os.path.dirname(db_path), exist_ok=True)
+    if db_path != ":memory:":
+        os.makedirs(os.path.dirname(db_path), exist_ok=True)
     con = sqlite3.connect(db_path)
     con.execute(SCHEMA)
     return con
@@ -24,6 +25,8 @@ class EmbedUnavailable(Exception):
 
 
 def reindex(con, memdir=MEMORY_DIR, embed_fn=default_embed, rebuild=False, strict=False):
+    if DISABLED and embed_fn is default_embed:
+        return 0                        # keyword-only: nothing to embed, nothing to report
     if rebuild:
         con.execute("DELETE FROM mem")
     existing = {r[0]: r[1] for r in con.execute("SELECT path, sha FROM mem")}
@@ -61,6 +64,9 @@ def reindex(con, memdir=MEMORY_DIR, embed_fn=default_embed, rebuild=False, stric
 
 if __name__ == "__main__":
     rebuild = "--rebuild" in sys.argv[1:]
+    if DISABLED:                        # before connect(): keyword-only creates no index db
+        print("[anamnesis-index] semantic disabled (ANAMNESIS_EMBED_BACKEND=none): keyword-only, nothing to embed")
+        sys.exit(0)
     con = connect()
     try:
         n = reindex(con, rebuild=rebuild, strict=True)
