@@ -61,9 +61,17 @@ def test_output_shape(memdir):
     assert o["hookEventName"] == "UserPromptSubmit" and o["additionalContext"], o
 
 
-def test_short_prompt_skipped(memdir):
+def test_short_pointed_prompt_recalled(memdir):
+    # no word-count gate: a name alone is a real question
     corpus(memdir)
-    assert hook(memdir, "minivan brakes?") == ""
+    assert "cat_biscuit" in hook(memdir, "biscuit?")
+    assert "van_brakes" in hook(memdir, "minivan brakes?")
+
+
+def test_short_chitchat_silent(memdir):
+    corpus(memdir)
+    for p in ("ok", "yes please", "do it", "thanks", "ok push it"):
+        assert hook(memdir, p) == "", p
 
 
 def test_slash_command_skipped(memdir):
