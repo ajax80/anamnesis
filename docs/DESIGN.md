@@ -67,7 +67,8 @@ Embeddings (`.index/`) are node-local and gitignored — each node rebuilds its
 own cache; only the source `.md` files (plus `.fleet/` heartbeats and files a
 human chose to track) sync, to the one remote `ANAMNESIS_HUB_REMOTE` names, never
 to whatever `origin` happens to be. One node can be designated to
-regenerate `INDEX.md` (`ANAMNESIS_INDEX_NODE`) to avoid churn.
+regenerate `INDEX.md` (`ANAMNESIS_INDEX_NODE`) to avoid churn; every node
+re-embeds its own cache in `maint`, which costs nothing in git.
 
 ### Supersession, not decay
 

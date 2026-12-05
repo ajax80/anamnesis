@@ -19,7 +19,7 @@ def to_blob(vec):  return np.asarray(vec, dtype=np.float32).tobytes()
 def from_blob(b):  return np.frombuffer(b, dtype=np.float32)
 
 
-def reindex(con, memdir=MEMORY_DIR, embed_fn=default_embed, rebuild=False):
+def reindex(con, memdir=MEMORY_DIR, embed_fn=default_embed, rebuild=False, strict=False):
     if rebuild:
         con.execute("DELETE FROM mem")
     existing = {r[0]: r[1] for r in con.execute("SELECT path, sha FROM mem")}
@@ -35,6 +35,11 @@ def reindex(con, memdir=MEMORY_DIR, embed_fn=default_embed, rebuild=False):
         try:
             vec = embed_fn(payload)
         except Exception as e:
+            # search refreshes softly and ranks by keyword; the CLI (strict) must
+            # fail loudly, or maint reports "re-embedded 0" as a success
+            con.commit()
+            if strict:
+                raise
             print(f"[anamnesis-index] embed backend unavailable ({e}); embeddings not updated", file=sys.stderr)
             break
         con.execute("INSERT OR REPLACE INTO mem VALUES (?,?,?,?,?,?)",
@@ -49,5 +54,8 @@ def reindex(con, memdir=MEMORY_DIR, embed_fn=default_embed, rebuild=False):
 if __name__ == "__main__":
     rebuild = "--rebuild" in sys.argv[1:]
     con = connect()
-    n = reindex(con, rebuild=rebuild)
+    try:
+        n = reindex(con, rebuild=rebuild, strict=True)
+    except Exception as e:
+        sys.exit(f"[anamnesis-index] embed backend unavailable ({type(e).__name__}: {e}); embeddings not updated")
     print(f"[anamnesis-index] re-embedded {n} file(s){' (full rebuild)' if rebuild else ''}")

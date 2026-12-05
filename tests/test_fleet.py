@@ -2,7 +2,7 @@
 # Fleet sync-health: each node's two-way sync leaves a throttled heartbeat in
 # the hub (.fleet/<node>); maint flags any node silent for 48h, and this node's
 # own last good sync.
-import os, sys, time, tempfile, subprocess
+import os, sys, json, time, tempfile, subprocess
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "engine"))
@@ -411,6 +411,57 @@ def test_linked_worktree_shares_the_lock_and_syncs(d):
         holder.kill(); holder.wait()
     p = run_sync_env(d, node, hub)
     assert p.returncode == 0, p.stderr
+
+
+def stub_embedder():
+    import http.server, threading
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            body = json.dumps({"embedding": [0.1] * 8}).encode()
+            self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def run_maint(d, node_dir, url):
+    envf = os.path.join(d, "m.env")
+    with open(envf, "w") as f:
+        f.write(f'ANAMNESIS_DIR="{node_dir}"\nANAMNESIS_NODE="beta"\nANAMNESIS_INDEX_NODE="alpha"\n'
+                f'ANAMNESIS_EMBED_BACKEND="ollama"\nANAMNESIS_OLLAMA_URL="{url}"\n'
+                f'ANAMNESIS_OLLAMA_GEN_URL="http://127.0.0.1:9/none"\nANAMNESIS_PYTHON="{sys.executable}"\n')
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANAMNESIS")}
+    env.update(ANAMNESIS_ENV=envf, XDG_STATE_HOME=os.path.join(d, "st"), HOME=d)
+    subprocess.run([os.path.join(ROOT, "bin", "anamnesis-maint")], env=env, capture_output=True, timeout=120)
+    return open(os.path.join(node_dir, "_maint.md")).read()
+
+
+def test_every_node_reembeds_but_only_index_node_writes_index(d):
+    import sqlite3
+    node_dir = os.path.join(d, "beta"); os.makedirs(node_dir)
+    for n in ("one", "two"):
+        with open(os.path.join(node_dir, n + ".md"), "w") as f:
+            f.write(f"---\nname: {n}\ndescription: memory {n} description long enough\nmetadata:\n  type: project\n---\nbody\n")
+    srv = stub_embedder()
+    try:
+        run_maint(d, node_dir, f"http://127.0.0.1:{srv.server_port}/api/embeddings")
+    finally:
+        srv.shutdown()
+    con = sqlite3.connect(os.path.join(node_dir, ".index", "mem.db"))
+    assert con.execute("SELECT count(*) FROM mem").fetchone()[0] == 2, "non-index node did not re-embed"
+    assert not os.path.exists(os.path.join(node_dir, "INDEX.md")), "non-index node wrote the committed INDEX.md"
+
+
+def test_dead_backend_says_so(d):
+    node_dir = os.path.join(d, "beta"); os.makedirs(node_dir)
+    with open(os.path.join(node_dir, "one.md"), "w") as f:
+        f.write("---\nname: one\ndescription: memory one description long enough\nmetadata:\n  type: project\n---\nbody\n")
+    report = run_maint(d, node_dir, "http://127.0.0.1:9/none")
+    assert "embeddings not refreshed" in report, report
 
 
 def main():

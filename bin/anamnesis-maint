@@ -8,7 +8,8 @@ set -uo pipefail
 SELF="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 ENGINE="$SELF/engine"
 for cfg in "${ANAMNESIS_ENV:-}" "$HOME/.config/anamnesis/anamnesis.env" "$SELF/anamnesis.env"; do
-  [ -n "$cfg" ] && [ -f "$cfg" ] && . "$cfg" && break
+  # set -a: the env file's plain VAR= lines must reach the python engine too
+  [ -n "$cfg" ] && [ -f "$cfg" ] && { set -a; . "$cfg"; set +a; break; }
 done
 
 export ANAMNESIS_DIR="${ANAMNESIS_DIR:-$HOME/.anamnesis}"
@@ -44,7 +45,16 @@ warn=(); note=()
 set -- $(wc -l -c MEMORY.md 2>/dev/null); bytes="${2:-0}"
 [ "$bytes" -gt "$CORE_CAP" ] && warn+=("MEMORY.md CORE is ${bytes} bytes — trim toward <8KB (${CORE_CAP}B soft cap).")
 
-# 2. Regenerate derived INDEX.md + re-embed (only on the designated index node, if set)
+# 2. Re-embed on every node: embeddings are node-local and gitignored, so this
+# never causes commit churn, and a node that skips it drifts stale.
+if reidx="$(PYTHONPATH="$ENGINE" "$PY" "$ENGINE/indexer.py" 2>/dev/null)"; then
+  note+=("mem-index: ${reidx#*re-embedded }")
+else
+  note+=("embeddings not refreshed: semantic backend unavailable (keyword search unaffected)")
+fi
+
+# 2'. Regenerate the derived INDEX.md (only on the designated index node, if set:
+# it is committed, so one writer avoids churn)
 if [ -z "$INDEX_NODE" ] || [ "$NODE" = "$INDEX_NODE" ] || [ "$(hostname)" = "$INDEX_NODE" ]; then
   giwarn="$(PYTHONPATH="$ENGINE" python3 "$ENGINE/genindex.py" 2>&1 >/dev/null)"
   gicount="$(printf '%s\n' "$giwarn" | grep -c 'WARN')"
@@ -58,8 +68,6 @@ if [ -z "$INDEX_NODE" ] || [ "$NODE" = "$INDEX_NODE" ] || [ "$(hostname)" = "$IN
       git diff --cached --quiet INDEX.md 2>/dev/null || git commit -q -m "chore: regenerate INDEX.md" 9>&- || true
     ) 9>"$common/anamnesis-sync.lock"
   fi
-  reidx="$(PYTHONPATH="$ENGINE" "$PY" "$ENGINE/indexer.py" 2>/dev/null)"
-  note+=("mem-index: ${reidx#*re-embedded }")
   while IFS= read -r l; do
     case "$l" in WARN\ *) warn+=("${l#WARN }") ;; NOTE\ *) note+=("${l#NOTE }") ;; esac
   done < <(PYTHONPATH="$ENGINE" "$PY" "$ENGINE/selfcheck.py" "$NODE" 2>&1 | sed '/^WARN \|^NOTE /!s/^/WARN selfcheck: /')
