@@ -13,6 +13,15 @@ done
 MEM="${ANAMNESIS_DIR:-$HOME/.anamnesis}"
 NODE="${ANAMNESIS_NODE:-$(hostname)}"
 
+# Claude Code passes the hook JSON on stdin (source: startup|resume|clear|compact).
+# Never wait on a terminal or a pipe nobody writes to.
+input=""; [ -t 0 ] || input="$(timeout 1 cat 2>/dev/null)"
+if [ -n "$input" ]; then
+  ENGINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../engine" && pwd)"
+  printf '%s' "$input" | ANAMNESIS_DIR="$MEM" ANAMNESIS_RECALL_STATE="${ANAMNESIS_RECALL_STATE:-}" \
+    PYTHONPATH="$ENGINE" timeout 5 "${ANAMNESIS_PYTHON:-python3}" "$ENGINE/recall.py" reset >/dev/null 2>&1
+fi
+
 timeout 12 "$ANAMNESIS_BIN" sync pull >/dev/null 2>&1
 
 # Skip CORE where the agent already loads MEMORY.md itself: Claude Code's

@@ -206,6 +206,36 @@ def test_missing_memdir_is_silent(memdir):
 
 # --- runner --------------------------------------------------------------
 
+def test_compaction_resets_seen(memdir):
+    corpus(memdir)
+    q = "did the minivan brake pedal hold test happen yet"
+    assert "van_brakes" in hook(memdir, q, session="c1")
+    assert "van_brakes" not in hook(memdir, q, session="c1")
+    env = dict(os.environ, ANAMNESIS_DIR=memdir, ANAMNESIS_RECALL_STATE=os.path.join(memdir, "state"))
+    def reset(source):
+        subprocess.run([sys.executable, os.path.join(ENGINE, "recall.py"), "reset"], env=env, check=True,
+                       input=json.dumps({"session_id": "c1", "source": source, "hook_event_name": "SessionStart"}),
+                       text=True)
+    reset("resume")    # resume replays the transcript: what was offered is still in context
+    assert "van_brakes" not in hook(memdir, q, session="c1")
+    reset("compact")
+    assert "van_brakes" in hook(memdir, q, session="c1"), "not re-offered after compaction"
+
+
+def test_session_start_hook_resets_on_compact(memdir):
+    corpus(memdir)
+    q = "did the minivan brake pedal hold test happen yet"
+    assert "van_brakes" in hook(memdir, q, session="c2")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANAMNESIS")}
+    env.update(ANAMNESIS_ENV=os.path.join(memdir, "none.env"), ANAMNESIS_DIR=memdir,
+               ANAMNESIS_RECALL_STATE=os.path.join(memdir, "state"), ANAMNESIS_BIN="/bin/true",
+               ANAMNESIS_PYTHON=sys.executable, HOME=memdir)
+    sh = os.path.join(ENGINE, "..", "hooks", "session-start.sh")
+    subprocess.run([sh], env=env, input=json.dumps({"session_id": "c2", "source": "compact"}),
+                   capture_output=True, text=True, check=True)
+    assert "van_brakes" in hook(memdir, q, session="c2"), "hook did not reset on compact"
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     passed = 0

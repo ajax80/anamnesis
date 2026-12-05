@@ -18,6 +18,15 @@ cd "$MEM" 2>/dev/null || exit 0
 
 die() { echo "anamnesis-sync: $*" >&2; exit 1; }
 
+# One sync per repo at a time: session hooks, the timer and maint all run this,
+# and git's own locks cover single commands, not a pull-stage-commit-push run.
+# flock frees the lock when the holder dies, so a crash leaves nothing stale.
+LOCK="$MEM/.git/anamnesis-sync.lock"
+wait=60; [ "${1:-}" = pull ] && wait=10
+wait="${ANAMNESIS_SYNC_LOCK_WAIT:-$wait}"
+exec 9>"$LOCK"
+flock -w "$wait" 9 || die "another sync still holds $LOCK after ${wait}s"
+
 # ANAMNESIS_HUB_REMOTE names the hub, as a remote name or its URL; unset means
 # origin. Resolve it to one remote and use that for every fetch/compare/push, so
 # private memory can only ever go where the config says.
@@ -56,12 +65,23 @@ git add -u
 git ls-files -z -m -o --exclude-standard -- '*.md' .fleet | xargs -0 -r git add -- || die "staging failed"
 # last line of defence: never push something that looks like a live secret
 SECRET='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{32,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}'
-leaks=""
-while IFS= read -r f; do   # added lines only: removing a leaked key must not be blocked
+# Three outcomes, never two: 0 clean, 1 secret found, 2 the scan itself failed.
+# A scan that could not run must never read as a clean one.
+scan() {
+  local patch n
+  patch="$("$@")" || return 2
   # grep -c, never -q: an early exit SIGPIPEs the writer, and under pipefail a
   # big diff then reads as "no match" and the key goes through
-  [ "$(git diff --cached -U0 -- "$f" | grep '^+' | grep -cE -- "$SECRET")" -gt 0 ] && leaks="$leaks $f"
-done < <(git diff --cached --name-only --no-renames --diff-filter=AM)
+  n="$(printf '%s\n' "$patch" | grep '^+' | grep -cE -- "$SECRET")"
+  case "$n" in 0) return 0 ;; ''|*[!0-9]*) return 2 ;; *) return 1 ;; esac
+}
+leaks=""
+files="$(git diff --cached --name-only --no-renames --diff-filter=AM)" || { git reset -q; die "secret scan failed: could not list staged files"; }
+while IFS= read -r f; do   # added lines only: removing a leaked key must not be blocked
+  [ -n "$f" ] || continue
+  scan git diff --cached -U0 -- "$f"
+  case $? in 1) leaks="$leaks $f" ;; 2) git reset -q; die "secret scan failed on $f: not syncing" ;; esac
+done <<< "$files"
 if [ -n "$leaks" ]; then
   git reset -q
   die "refusing to commit what looks like a secret in:$leaks"
@@ -74,8 +94,13 @@ good=1
 range="$REMOTE/$BRANCH..HEAD"; [ "$seeded" = 1 ] || range=HEAD
 if [ -n "$(git log --oneline "$range" 2>/dev/null)" ]; then
   # hand-made commits never passed the staging scan above
-  [ "$(git log -p --format= "$range" | grep '^+' | grep -cE -- "$SECRET")" -gt 0 ] &&
-    die "an unpushed commit adds what looks like a secret: rewrite it before syncing"
+  # commit by commit (log -p), not the net diff: a key added then removed
+  # before the push is still in the history the push would publish
+  scan git log -p --format= "$range"
+  case $? in
+    1) die "an unpushed commit adds what looks like a secret: rewrite it before syncing" ;;
+    2) die "secret scan of unpushed commits failed: not pushing" ;;
+  esac
   git push -q "$REMOTE" "$BRANCH" || { echo "anamnesis-sync: push to $REMOTE/$BRANCH failed" >&2; good=0; }
 fi
 [ "$good" = 1 ] || exit 1

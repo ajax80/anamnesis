@@ -173,9 +173,23 @@ def main():
     save_seen(state, session, [h[1] for h in hits])
 
 
+# SessionStart after a compaction (or /clear): the recalled descriptions left
+# the model's context but the session id did not change, so forget what was
+# offered or it is never offered again.
+def reset():
+    data = json.load(sys.stdin)
+    if data.get("source") not in ("compact", "clear"):
+        return
+    state = os.environ.get("ANAMNESIS_RECALL_STATE") or os.path.join(MEMORY_DIR, ".index", "recall-seen")
+    try:
+        os.unlink(_seen_path(state, str(data.get("session_id") or "none")))
+    except OSError:
+        pass
+
+
 if __name__ == "__main__":
     try:
-        main()
+        reset() if sys.argv[1:] == ["reset"] else main()
     except Exception:
         pass
     sys.exit(0)
