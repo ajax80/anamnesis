@@ -49,12 +49,14 @@ if [ -z "$INDEX_NODE" ] || [ "$NODE" = "$INDEX_NODE" ] || [ "$(hostname)" = "$IN
   giwarn="$(PYTHONPATH="$ENGINE" python3 "$ENGINE/genindex.py" 2>&1 >/dev/null)"
   gicount="$(printf '%s\n' "$giwarn" | grep -c 'WARN')"
   [ "$gicount" -gt 0 ] && note+=("INDEX.md: ${gicount} file(s) with weak/missing frontmatter (genindex lint).")
-  if [ -d .git ]; then
+  common="$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd)"
+  [ -e .git ] && [ -z "$common" ] && note+=("INDEX.md not committed: cannot locate the git dir")
+  if [ -e .git ] && [ -n "$common" ]; then
     # same lock as anamnesis-sync, released before maint calls sync itself
     ( if command -v flock >/dev/null; then flock -w 60 9 || exit 0; fi   # busy: next run commits it
       git add INDEX.md 2>/dev/null 9>&- || true
       git diff --cached --quiet INDEX.md 2>/dev/null || git commit -q -m "chore: regenerate INDEX.md" 9>&- || true
-    ) 9>"$MEM/.git/anamnesis-sync.lock"
+    ) 9>"$common/anamnesis-sync.lock"
   fi
   reidx="$(PYTHONPATH="$ENGINE" "$PY" "$ENGINE/indexer.py" 2>/dev/null)"
   note+=("mem-index: ${reidx#*re-embedded }")

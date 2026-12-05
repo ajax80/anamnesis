@@ -236,6 +236,34 @@ def test_session_start_hook_resets_on_compact(memdir):
     assert "van_brakes" in hook(memdir, q, session="c2"), "hook did not reset on compact"
 
 
+def test_edited_memory_offered_again(memdir):
+    corpus(memdir)
+    q = "did the minivan brake pedal hold test happen yet"
+    assert "van_brakes" in hook(memdir, q, session="r1")
+    assert "van_brakes" not in hook(memdir, q, session="r1")
+    time.sleep(0.01)
+    write(memdir, "van_brakes", "2000 Minivan low brake pedal, master cylinder REPLACED, holds now",
+          body="Hold test passed after the master cylinder swap.")
+    assert "REPLACED" in hook(memdir, q, session="r1"), "corrected memory stayed suppressed"
+
+
+def test_at_sign_stem_offered_once(memdir):
+    write(memdir, "user@host_notes", "zeppelin hangar mooring mast notes from the yard")
+    q = "zeppelin hangar mooring mast again"
+    assert "user@host_notes" in hook(memdir, q, session="at")
+    assert "user@host_notes" not in hook(memdir, q, session="at"), "re-offered every prompt"
+
+
+def test_touch_without_change_not_reoffered(memdir):
+    corpus(memdir)
+    q = "did the minivan brake pedal hold test happen yet"
+    assert "van_brakes" in hook(memdir, q, session="t1")
+    p = os.path.join(memdir, "van_brakes.md")
+    st = os.stat(p)
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    assert "van_brakes" not in hook(memdir, q, session="t1"), "a touch counted as an edit"
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     passed = 0

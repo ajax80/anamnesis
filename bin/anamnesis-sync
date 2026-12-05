@@ -14,14 +14,39 @@ NODE="${ANAMNESIS_NODE:-$(hostname)}"
 BRANCH="${ANAMNESIS_HUB_BRANCH:-main}"
 
 cd "$MEM" 2>/dev/null || exit 0
-[ -d .git ] || exit 0                       # not a repo on this node yet -> no-op
+[ -e .git ] || exit 0                       # not a repo root on this node yet -> no-op
+                                            # (-e: a linked worktree's .git is a file)
 
 die() { echo "anamnesis-sync: $*" >&2; exit 1; }
+
+# ANAMNESIS_HUB_REMOTE names the hub, as a remote name or its URL; unset means
+# origin. Resolve it to one remote and use that for every fetch/compare/push, so
+# private memory can only ever go where the config says.
+hub="${ANAMNESIS_HUB_REMOTE:-}"
+if [ -z "$hub" ]; then
+  git remote get-url origin >/dev/null 2>&1 || { [ "${1:-}" = remote ] && die "no hub configured"; exit 0; }
+  REMOTE=origin
+elif git remote get-url "$hub" >/dev/null 2>&1; then
+  REMOTE="$hub"
+else
+  REMOTE="$(git remote -v | awk -v u="$hub" '$2 == u && $3 == "(push)" {print $1}' | sort -u)"
+  [ -n "$REMOTE" ] || die "no remote points at ANAMNESIS_HUB_REMOTE=$hub"
+  [ "$(printf '%s\n' "$REMOTE" | wc -l)" -eq 1 ] || die "several remotes point at $hub: $(echo $REMOTE)"
+  [ "$(git remote get-url "$REMOTE")" = "$hub" ] || die "remote $REMOTE fetches from elsewhere than $hub"
+fi
+# `anamnesis-sync remote`: print "<remote> <branch>" as sync resolves them and
+# stop; read-only (doctor uses it, so it checks exactly what sync would do)
+[ "${1:-}" = remote ] && { echo "$REMOTE $BRANCH"; exit 0; }
+
+# git's common dir, not .git: every worktree of one repo must share one lock
+# (no --path-format=absolute: that needs git 2.31, and older Debian Pis run 2.30)
+GITDIR="$(cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd)" || die "cannot locate the git dir"
+[ -n "$GITDIR" ] || die "cannot locate the git dir"
 
 # One sync per repo at a time: session hooks, the timer and maint all run this,
 # and git's own locks cover single commands, not a pull-stage-commit-push run.
 # flock frees the lock when the holder dies, so a crash leaves nothing stale.
-LOCK="$MEM/.git/anamnesis-sync.lock"
+LOCK="$GITDIR/anamnesis-sync.lock"
 wait=60; [ "${1:-}" = pull ] && wait=10
 wait="${ANAMNESIS_SYNC_LOCK_WAIT:-$wait}"
 command -v flock >/dev/null || die "flock (util-linux) is required for sync locking"
@@ -33,27 +58,11 @@ flock -w "$wait" 9; rc=$?
 # detached git gc --auto would hold the lock long after this sync exits.
 git() { command git "$@" 9>&-; }
 
-# ANAMNESIS_HUB_REMOTE names the hub, as a remote name or its URL; unset means
-# origin. Resolve it to one remote and use that for every fetch/compare/push, so
-# private memory can only ever go where the config says.
-hub="${ANAMNESIS_HUB_REMOTE:-}"
-if [ -z "$hub" ]; then
-  git remote get-url origin >/dev/null 2>&1 || exit 0   # no hub configured -> no-op
-  REMOTE=origin
-elif git remote get-url "$hub" >/dev/null 2>&1; then
-  REMOTE="$hub"
-else
-  REMOTE="$(git remote -v | awk -v u="$hub" '$2 == u && $3 == "(push)" {print $1}' | sort -u)"
-  [ -n "$REMOTE" ] || die "no remote points at ANAMNESIS_HUB_REMOTE=$hub"
-  [ "$(printf '%s\n' "$REMOTE" | wc -l)" -eq 1 ] || die "several remotes point at $hub: $(echo $REMOTE)"
-  [ "$(git remote get-url "$REMOTE")" = "$hub" ] || die "remote $REMOTE fetches from elsewhere than $hub"
-fi
-
 # a fresh hub has no branch yet: nothing to pull, and this node seeds it
 seeded=1
-if ! git pull --rebase --autostash -q "$REMOTE" "$BRANCH" 2>"$MEM/.git/anamnesis-pull.err"; then
+if ! git pull --rebase --autostash -q "$REMOTE" "$BRANCH" 2>"$GITDIR/anamnesis-pull.err"; then
   git ls-remote --exit-code "$REMOTE" "$BRANCH" >/dev/null 2>&1; [ $? = 2 ] ||
-    die "pull from $REMOTE/$BRANCH failed: $(tail -1 "$MEM/.git/anamnesis-pull.err")"
+    die "pull from $REMOTE/$BRANCH failed: $(tail -1 "$GITDIR/anamnesis-pull.err")"
   seeded=0
 fi
 
@@ -84,7 +93,7 @@ scan() {
 leaks=""
 # -z: with core.quotePath a non-ASCII name prints quoted, matches no pathspec,
 # and its diff scans as empty
-lst="$MEM/.git/anamnesis-staged.lst"
+lst="$GITDIR/anamnesis-staged.lst"
 git diff --cached --name-only -z --no-renames --diff-filter=AM >"$lst" || { git reset -q; die "secret scan failed: could not list staged files"; }
 while IFS= read -r -d '' f; do   # added lines only: removing a leaked key must not be blocked
   scan git diff --cached -U0 -- "$f"

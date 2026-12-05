@@ -125,6 +125,7 @@ anamnesis search "how do we deploy" # hybrid recall: BM25 + semantic, fused (RRF
 anamnesis search "deploy" --links  # ...plus each hit's 1-hop [[linked]] memories
 anamnesis retire old-runbook --by new-runbook   # supersede (or --archive)
 anamnesis retire --check           # audit every superseded_by chain
+anamnesis doctor                   # operational diagnosis, read-only (--json, --offline)
 anamnesis check                    # health: INDEX coverage, fresh embeddings, search smoke test
 anamnesis maint                    # self-audit + changelog -> _maint.md
 anamnesis sync                     # two-way fleet sync (if a hub remote is set)
@@ -146,6 +147,30 @@ description. It also audits supersession (every `superseded_by` chain must end a
 an active memory: no cycles, no missing targets, no chain ending in an archive)
 and reports how many memories carry each `source:`. Add your own checks with `ANAMNESIS_MAINT_EXTRA`: any command
 printing `WARN …` / `NOTE …` lines.
+
+### Doctor
+
+`anamnesis doctor` diagnoses a node by exercising it, not by checking that files
+exist: it runs a real search and a real prompt-recall over a known fixture in a
+throwaway temp corpus, probes the embed backend, audits supersession and
+provenance, checks git integrity (`fsck` connectivity), any interrupted
+rebase or merge, the sync lock, the hub resolution sync would use, the last good
+sync, and whether the hub answers.
+
+It is observational: it never writes to the memory directory or its repo, never
+syncs, resolves or rebuilds. It tells *unavailable* from *broken*: no embed
+backend is DEGRADED, because keyword retrieval still works; a repo stuck
+mid-rebase is CRITICAL, because sync cannot run.
+
+| Exit | Meaning |
+|---|---|
+| 0 | healthy |
+| 1 | degraded but operational |
+| 2 | critical functionality impaired |
+| 3 | the diagnostic itself could not establish health |
+
+`--json` gives the same report machine-readable; `--offline` skips everything
+that needs the network (the embed backend, the hub).
 
 ### Wire it into Claude Code
 
@@ -234,8 +259,8 @@ heartbeat lands in `.fleet/`, every node's `maint` will notice if it goes quiet.
 
 **Upgrading a node:** `git pull` in its engine checkout, run the test suite
 (`for t in tests/test_*.py; do python3 $t; done`), then run `anamnesis sync` once
-by hand and check the exit code. A node that has been failing quietly, for
-example one stuck in a rebase conflict, shows up right there.
+by hand and check the exit code, then `anamnesis doctor`. A node that has been
+failing quietly, for example one stuck in a rebase conflict, shows up right there.
 
 ## Dependencies
 
