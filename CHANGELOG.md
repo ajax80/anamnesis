@@ -59,7 +59,8 @@ plus an independent review pass on every pull request (#1–#7).
 ### Verified for this release
 - Test suite: 45 tests before review, 109 at release.
 - Full suite passes on Debian 11 (git 2.30.2, Python 3.9.2), the documented
-  minimum, in a clean container.
+  minimum, in a clean container: 108 passed, 1 skipped. The container runs as
+  root, where the unwritable-lock case cannot exist; it passes as a normal user.
 - Clean install, following the README with keyword-only search, on Fedora 43 in
   a fresh container: `doctor` HEALTHY (exit 0). Its first run found the missing
   `hostname` problem above.
