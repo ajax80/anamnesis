@@ -195,6 +195,59 @@ def test_text_report(d):
     assert "Keyword retrieval" in p.stdout and "Overall: HEALTHY (exit 0)" in p.stdout, p.stdout
 
 
+def test_configured_hub_branch_is_used(d):
+    hub = os.path.join(d, "hub.git")
+    git(d, "init", "-q", "--bare", "-b", "fleet", hub)
+    node = os.path.join(d, "n")
+    git(d, "clone", "-q", hub, node)
+    git(node, "config", "user.name", "n"); git(node, "config", "user.email", "n@t")
+    open(os.path.join(node, "MEMORY.md"), "w").write("# core\n")
+    open(os.path.join(node, "NOW.n.md"), "w").write("# now\n")
+    git(node, "checkout", "-q", "-b", "fleet")
+    git(node, "add", "-A"); git(node, "commit", "-qm", "seed"); git(node, "push", "-q", "origin", "fleet")
+    envf = os.path.join(d, "n.env")
+    doc(d, node, hub=hub)                                     # writes the env file
+    # now configure the branch and run doctor again
+    with open(envf, "a") as f:
+        f.write('ANAMNESIS_HUB_BRANCH="fleet"\n')
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANAMNESIS")}
+    env.update(ANAMNESIS_ENV=envf, XDG_STATE_HOME=os.path.join(d, "st"), HOME=d,
+               ANAMNESIS_PYTHON=sys.executable, ANAMNESIS_OLLAMA_URL="http://127.0.0.1:9/none")
+    p = subprocess.run([os.path.join(ROOT, "bin", "anamnesis"), "doctor", "--json"], env=env,
+                       capture_output=True, text=True, timeout=120)
+    c = {x["id"]: x for x in json.loads(p.stdout)["checks"]}
+    assert c["reach"]["status"] == "PASS" and "fleet" in c["reach"]["detail"], c["reach"]
+    assert "(fleet)" in c["hub"]["detail"], c["hub"]
+
+
+def test_unborn_repo_is_not_critical(d):
+    node = os.path.join(d, "n")
+    git(d, "init", "-q", "-b", "main", node)
+    open(os.path.join(node, "MEMORY.md"), "w").write("# core\n")
+    open(os.path.join(node, "NOW.n.md"), "w").write("# now\n")
+    rep, c = doc(d, node, "--offline")
+    assert c["repo"]["status"] == "DEGRADED" and "no commits yet" in c["repo"]["detail"], c["repo"]
+    assert rep["exit"] == 1, rep
+
+
+def test_unwritable_lock_is_a_diagnosis_not_a_crash(d):
+    hub, node = brain(d)
+    lock = os.path.join(node, ".git", "anamnesis-sync.lock")
+    open(lock, "w").close()
+    os.chmod(lock, 0o444)
+    rep, c = doc(d, node, "--offline", hub=hub)
+    assert c["flock"]["status"] == "FAIL" and "not writable" in c["flock"]["detail"], c["flock"]
+    assert rep["exit"] == 2, rep
+
+
+def test_no_git_2_31_only_flags(d):
+    # --path-format=absolute needs git 2.31; fleet Pis on bullseye run 2.30
+    for f in ("bin/anamnesis-sync", "bin/anamnesis-maint", "engine/doctor.py"):
+        code = "\n".join(l for l in open(os.path.join(ROOT, f)).read().splitlines()
+                         if not l.lstrip().startswith("#"))
+        assert "--path-format" not in code, f
+
+
 # --- runner --------------------------------------------------------------
 
 def main():

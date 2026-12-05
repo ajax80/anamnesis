@@ -22,7 +22,7 @@ class Ctx:
     def __init__(self, memdir, node, offline):
         self.memdir, self.node, self.offline = memdir, node, offline
         self.results = {}
-        self.remote = None
+        self.remote = self.branch = None
 
     def ok(self, cid):
         return self.results.get(cid, (None,))[0] == PASS
@@ -34,6 +34,12 @@ def git(ctx, *args, timeout=30):
         env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=8"
     return subprocess.run(["git", "-C", ctx.memdir, *args], capture_output=True, text=True,
                           timeout=timeout, env=env)
+
+
+# rev-parse prints these relative to the memdir; no --path-format (git 2.31+)
+def gitpath(ctx, flag):
+    out = git(ctx, "rev-parse", flag).stdout.strip()
+    return os.path.normpath(os.path.join(ctx.memdir, out)) if out else ""
 
 
 # --- local memory -------------------------------------------------------------
@@ -187,7 +193,9 @@ def c_repo(ctx):
         return SKIPPED, "not a git repository: fleet sync is off on this node"
     r = git(ctx, "rev-parse", "--verify", "-q", "HEAD")
     if r.returncode:
-        return FAIL, "HEAD does not resolve: repository damaged or empty"
+        if git(ctx, "symbolic-ref", "-q", "HEAD").returncode == 0:
+            return DEGRADED, "no commits yet: the next sync commits and seeds the hub"
+        return FAIL, "HEAD does not resolve: repository damaged"
     r = git(ctx, "fsck", "--connectivity-only", "--no-dangling", "--no-progress", timeout=120)
     if r.returncode:
         return FAIL, "git fsck: " + (r.stderr.strip().splitlines() or ["failed"])[-1]
@@ -199,7 +207,7 @@ def c_repo(ctx):
 def c_txn(ctx):
     if not ctx.ok("repo"):
         return SKIPPED, "no usable repository"
-    gd = git(ctx, "rev-parse", "--path-format=absolute", "--git-dir").stdout.strip()
+    gd = gitpath(ctx, "--git-dir")
     for marker, what in (("rebase-merge", "rebase"), ("rebase-apply", "rebase/am"), ("MERGE_HEAD", "merge"),
                          ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert")):
         p = os.path.join(gd, marker)
@@ -219,10 +227,11 @@ def c_flock(ctx):
         return SKIPPED, "no usable repository"
     if not shutil.which("flock"):
         return FAIL, "flock (util-linux) not installed: anamnesis sync refuses to run without it"
-    common = git(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
-    lock = os.path.join(common, "anamnesis-sync.lock")
+    lock = os.path.join(gitpath(ctx, "--git-common-dir"), "anamnesis-sync.lock")
     if not os.path.exists(lock):
         return PASS, "sync lock free (never taken)"
+    if not os.access(lock, os.W_OK):
+        return FAIL, f"{lock} is not writable by this user (left by a root run?): sync cannot take its lock"
     with open(lock) as f:                                     # read-only: never create it
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -238,8 +247,9 @@ def c_hub(ctx):
     r = subprocess.run([os.path.join(ROOT, "bin", "anamnesis-sync"), "remote"],
                        capture_output=True, text=True, timeout=30)
     if r.returncode == 0 and r.stdout.strip():
-        ctx.remote = r.stdout.strip()
-        return PASS, f"hub resolves to one remote: {ctx.remote}"
+        ctx.remote, _, ctx.branch = r.stdout.strip().partition(" ")
+        ctx.branch = ctx.branch or "main"
+        return PASS, f"hub resolves to one remote: {ctx.remote} ({ctx.branch})"
     msg = (r.stderr.strip().splitlines() or ["no hub configured"])[-1].replace("anamnesis-sync: ", "")
     if "no hub configured" in msg or (r.returncode == 0 and not r.stdout.strip()):
         return SKIPPED, "no hub configured: fleet sync is off"
@@ -259,7 +269,7 @@ def c_last_sync(ctx):
         own = [f"this node's last good two-way sync was {fleet._age(int(age))} ago"] if age > fleet.SILENT else []
     except OSError:
         own = ["this node has never completed a two-way sync"]
-    ahead = git(ctx, "rev-list", "--count", f"{ctx.remote}/{os.environ.get('ANAMNESIS_HUB_BRANCH', 'main')}..HEAD")
+    ahead = git(ctx, "rev-list", "--count", f"{ctx.remote}/{ctx.branch}..HEAD")
     pending = f"; {ahead.stdout.strip()} commit(s) not yet pushed" if ahead.returncode == 0 and \
         ahead.stdout.strip() not in ("", "0") else ""
     if own or others:
@@ -272,7 +282,7 @@ def c_reach(ctx):
         return SKIPPED, "offline mode"
     if not ctx.remote:
         return SKIPPED, "no hub"
-    branch = os.environ.get("ANAMNESIS_HUB_BRANCH", "main")
+    branch = ctx.branch
     try:
         r = git(ctx, "ls-remote", "--exit-code", ctx.remote, branch, timeout=20)
     except subprocess.TimeoutExpired:

@@ -34,11 +34,14 @@ else
   [ "$(printf '%s\n' "$REMOTE" | wc -l)" -eq 1 ] || die "several remotes point at $hub: $(echo $REMOTE)"
   [ "$(git remote get-url "$REMOTE")" = "$hub" ] || die "remote $REMOTE fetches from elsewhere than $hub"
 fi
-# `anamnesis-sync remote`: print the resolved hub and stop; read-only (doctor uses it)
-[ "${1:-}" = remote ] && { echo "$REMOTE"; exit 0; }
+# `anamnesis-sync remote`: print "<remote> <branch>" as sync resolves them and
+# stop; read-only (doctor uses it, so it checks exactly what sync would do)
+[ "${1:-}" = remote ] && { echo "$REMOTE $BRANCH"; exit 0; }
 
 # git's common dir, not .git: every worktree of one repo must share one lock
-GITDIR="$(git rev-parse --path-format=absolute --git-common-dir)" || die "cannot locate the git dir"
+# (no --path-format=absolute: that needs git 2.31, and older Debian Pis run 2.30)
+GITDIR="$(cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd)" || die "cannot locate the git dir"
+[ -n "$GITDIR" ] || die "cannot locate the git dir"
 
 # One sync per repo at a time: session hooks, the timer and maint all run this,
 # and git's own locks cover single commands, not a pull-stage-commit-push run.

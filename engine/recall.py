@@ -6,7 +6,7 @@
 #
 # Any failure prints nothing and exits 0: recall must never block a prompt.
 # No numpy, no embed backend: it runs on every prompt.
-import os, re, sys, json, math, time
+import os, re, sys, json, math, time, hashlib
 from collections import Counter
 from mem_common import MEMORY_DIR, LINK_RE, external_tag, memory_files, parse_file, is_active, tokens
 
@@ -18,7 +18,7 @@ FLOOR = 10.0
 MIN_TERMS = 2               # distinct query words a hit must share...
 RARE_DF = 3                 # ...unless the one it shares is this rare (a name, like a pet's)
 K1, B = 1.5, 0.75
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 # common words carry no topic; BM25's idf alone still lets them add up on long prompts
 STOP = set("""a about after again all also am an and any are as at be been before being but by can
 could did do does doing don done for from get got had has have having he her here him his how i if
@@ -56,9 +56,10 @@ def load_corpus(memdir, cache_path):
                 toks = tokens(f"{name} {name} {rec['description'] or ''} {rec['body']}")
                 e = {"key": key, "type": str(rec["type"] or ""), "desc": str(rec["description"] or ""),
                      "src": rec["source"] or "", "active": is_active(rec), "len": len(toks),
+                     "sha": hashlib.sha256(rec["raw"].encode()).hexdigest()[:16],
                      "tf": dict(Counter(toks))}
             except Exception:
-                e = {"key": key, "type": "", "desc": "", "src": "", "active": False, "len": 0, "tf": {}}
+                e = {"key": key, "type": "", "desc": "", "src": "", "active": False, "len": 0, "tf": {}, "sha": ""}
             dirty = True
         files[path] = e
     if dirty or len(files) != len(old):
@@ -138,16 +139,19 @@ def save_seen(state_dir, session, stems):
 
 
 # Seen entries are stem@revision: a memory edited mid-session is a new
-# revision and gets offered again. (Bare-stem entries from older versions
-# match nothing, so those memories are re-offered once.)
+# revision and gets offered again. The revision is a content hash, not the
+# mtime: a touch, checkout or autostash replay changes nothing. (Bare-stem
+# entries from older versions match nothing: re-offered once.)
 def _rev(e):
-    return f"{e['key'][0]}:{e['key'][1]}"
+    return e.get("sha", "")
 
 
 def still_seen(seen, rev):
     out = set()
     for entry in seen:
-        stem, _, r = entry.partition("@")
+        stem, _, r = entry.rpartition("@")      # rpartition: a stem may hold '@'
+        if not stem:
+            continue
         if r and rev.get(stem) == r:
             out.add(stem)
     return out
