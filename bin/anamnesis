@@ -53,6 +53,7 @@ anamnesis — plain-text long-term memory for AI agents
   anamnesis maint [--maybe]              nightly self-audit + changelog
   anamnesis check                        health: INDEX coverage, embeddings fresh, search smoke test, retired terms
   anamnesis retire <slug> [--by <slug>|--archive]   mark a memory superseded/archived
+  anamnesis retire --check               audit superseded_by chains (cycles, missing, ends archived)
   anamnesis config                       show resolved configuration
 
 Data dir: \$ANAMNESIS_DIR ($ANAMNESIS_DIR)

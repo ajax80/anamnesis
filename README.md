@@ -89,6 +89,7 @@ cd ~/projects/anamnesis
 
 # Core (index + keyword search, no model): pyyaml + numpy
 python3 -m pip install -r requirements.txt
+#   or from the distro: dnf install python3-pyyaml python3-numpy  (apt: python3-yaml python3-numpy)
 
 # Semantic search — pick ONE backend (or skip it; keyword search still works):
 #   a) Ollama (a daemon you may already run):
@@ -123,6 +124,7 @@ anamnesis genindex                 # (re)build INDEX.md from frontmatter
 anamnesis search "how do we deploy" # hybrid recall: BM25 + semantic, fused (RRF)
 anamnesis search "deploy" --links  # ...plus each hit's 1-hop [[linked]] memories
 anamnesis retire old-runbook --by new-runbook   # supersede (or --archive)
+anamnesis retire --check           # audit every superseded_by chain
 anamnesis check                    # health: INDEX coverage, fresh embeddings, search smoke test
 anamnesis maint                    # self-audit + changelog -> _maint.md
 anamnesis sync                     # two-way fleet sync (if a hub remote is set)
@@ -140,7 +142,9 @@ writes `_maint.md`: CORE size, INDEX regeneration, re-embedding, dead
 fails loudly instead of rotting silently — INDEX missing files, stale
 embeddings, a search smoke test, and any term listed in `_retired_terms.txt`
 (`term — why | ok: slug, ...`) still appearing in CORE, NOW or an active
-description. Add your own checks with `ANAMNESIS_MAINT_EXTRA`: any command
+description. It also audits supersession (every `superseded_by` chain must end at
+an active memory: no cycles, no missing targets, no chain ending in an archive)
+and reports how many memories carry each `source:`. Add your own checks with `ANAMNESIS_MAINT_EXTRA`: any command
 printing `WARN …` / `NOTE …` lines.
 
 ### Wire it into Claude Code
@@ -228,10 +232,16 @@ WantedBy=timers.target
 `systemctl --user enable --now anamnesis-sync.timer`. Once the node's first
 heartbeat lands in `.fleet/`, every node's `maint` will notice if it goes quiet.
 
+**Upgrading a node:** `git pull` in its engine checkout, run the test suite
+(`for t in tests/test_*.py; do python3 $t; done`), then run `anamnesis sync` once
+by hand and check the exit code. A node that has been failing quietly, for
+example one stuck in a rebase conflict, shows up right there.
+
 ## Dependencies
 
 - **Core:** `bash`, `git`, `python3`, `pyyaml`, `numpy`. No network, no model —
-  INDEX, grep and BM25 keyword search all work.
+  INDEX, grep and BM25 keyword search all work. Every node needs both, sync-only
+  backups included: without numpy, `anamnesis search` fails outright.
 - **Semantic (optional):** Ollama running `nomic-embed-text` (pure HTTP), or
   `fastembed` for the same model in-process (ONNX, CPU, no daemon). No torch, no GPU.
 - **Overnight changelog (optional):** `jq`, `curl`, any local chat model.
