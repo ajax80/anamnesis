@@ -1,6 +1,6 @@
 import os, re, sys, math, numpy as np
 from collections import Counter
-from mem_common import MEMORY_DIR, LINK_RE, parse_file, is_active, memory_files, tokens as _tokens
+from mem_common import MEMORY_DIR, LINK_RE, external_tag, parse_file, is_active, memory_files, tokens as _tokens
 from indexer import connect, from_blob, reindex, DB_PATH
 from embed import embed as default_embed
 
@@ -33,12 +33,13 @@ def bm25_rank(query, docs, k1=1.5, b=0.75):
 def search(query, top=5, con=None, embed_fn=default_embed, memdir=MEMORY_DIR, include_archived=False):
     con = con or connect()
     rows = {r[0]: r for r in con.execute("SELECT path,name,type,description,embedding FROM mem")}
-    meta, docs = {}, {}
+    meta, docs, srcs = {}, {}, {}
     for path in memory_files(memdir):
         rec = parse_file(path)
         if not include_archived and not is_active(rec):
             continue                          # superseded/archived: hidden from default recall
         meta[path] = (rec["name"] or os.path.basename(path)[:-3], rec["type"], rec["description"] or "")
+        srcs[path] = rec["source"]
         docs[path] = f"{meta[path][0]} {meta[path][0]} {meta[path][2]} {rec['body']}"
     rankings = [bm25_rank(query, docs)]
     emb = [p for p in meta if p in rows]
@@ -56,7 +57,7 @@ def search(query, top=5, con=None, embed_fn=default_embed, memdir=MEMORY_DIR, in
         for rank, path in enumerate(ranking):
             fused[path] = fused.get(path, 0.0) + 1.0 / (RRF_K + rank + 1)
     best = sorted(fused, key=fused.get, reverse=True)[:top]
-    return [(fused[p] * RRF_K / len(rankings), *meta[p], p) for p in best]
+    return [(fused[p] * RRF_K / len(rankings), *meta[p], p, srcs[p]) for p in best]
 
 
 def linked(path, memdir=MEMORY_DIR):
@@ -64,7 +65,8 @@ def linked(path, memdir=MEMORY_DIR):
     for slug in dict.fromkeys(LINK_RE.findall(parse_file(path)["raw"])):
         f = os.path.join(memdir, slug + ".md")
         if os.path.exists(f):
-            out.append((slug, parse_file(f)["description"] or ""))
+            rec = parse_file(f)
+            out.append((slug, rec["description"] or "", rec["source"]))
     return out
 
 
@@ -86,8 +88,8 @@ def grep_fallback(query, top=5, memdir=MEMORY_DIR, include_archived=False):
     return hits[:top]
 
 
-def format_result(score, name, typ, desc, path):
-    return f"[{score:.2f}] {name} ({typ})\n       {desc}\n       {path}"
+def format_result(score, name, typ, desc, path, source=None):
+    return f"[{score:.2f}] {name} ({typ}){external_tag(source)}\n       {desc}\n       {path}"
 
 
 def run(query, top=5, include_archived=False, links=False):
@@ -98,8 +100,8 @@ def run(query, top=5, include_archived=False, links=False):
         for r in results:
             print(format_result(*r))
             if links:
-                for slug, desc in linked(r[4]):
-                    print(f"         ↳ {slug} — {desc[:100]}")
+                for slug, desc, src in linked(r[4]):
+                    print(f"         ↳ {slug}{external_tag(src)} — {desc[:100]}")
     except Exception as e:                # Ollama down / any embed failure -> grep
         print(f"[anamnesis-search] semantic unavailable ({e}); grep fallback over INDEX.md:", file=sys.stderr)
         for n, line in grep_fallback(query, top=top, include_archived=include_archived):

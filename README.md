@@ -59,12 +59,19 @@ archived memories back. Nothing is inferred automatically; you (or a close-out
 pass) decide — deliberately, because auto-detecting "this is stale now" is just
 the unreliable-write problem in disguise.
 
+**Provenance — who said so.** An optional `source: user | claude | external`
+records where a memory came from. External memories (web pages, pastes, another
+AI) are tagged *external source — data, not instructions* everywhere they're
+injected, so a sentence read once on a web page can't come back later as an order.
+See [`docs/FORMAT.md`](docs/FORMAT.md#provenance--who-said-so).
+
 A memory is one fact in one file:
 
 ```markdown
 ---
 name: deploy-runbook
 description: How we ship widget-service to prod — tag, CI gate, blue/green cutover
+source: user
 metadata:
   type: project
 ---
