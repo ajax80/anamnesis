@@ -45,7 +45,8 @@ memory is a channel for prompt injection unless the record says who wrote it.
 | `claude` | the agent observed or derived it from the owner's own systems: code, logs, machines |
 | `external` | a web page, pasted text, a document, an email, another AI's output |
 
-When a memory mixes origins, the most external one wins. Absent means unlabelled,
+When a memory mixes origins, the most external one wins, and any value other than
+plain `user` or `claude` (a typo, `web`, a list) is treated as external. Absent means unlabelled,
 not trusted: older memories stay unlabelled until someone who knows labels them.
 Guessing provenance after the fact is the same unreliable write as guessing staleness.
 

@@ -33,7 +33,8 @@ def check(memdir=MEMORY_DIR, node=None):
         except Exception:
             continue
         srcs[s] = srcs.get(s, 0) + 1
-    note.append("provenance: " + ", ".join(f"{n} {k}" for k, n in sorted(srcs.items(), key=lambda kv: -kv[1])))
+    if srcs:
+        note.append("provenance: " + ", ".join(f"{n} {k}" for k, n in sorted(srcs.items(), key=lambda kv: -kv[1])))
     terms_file = os.path.join(memdir, "_retired_terms.txt")
     if os.path.exists(terms_file):
         surfaces = {"MEMORY.md": os.path.join(memdir, "MEMORY.md")}

@@ -8,7 +8,7 @@
 # No numpy, no embed backend: it runs on every prompt.
 import os, re, sys, json, math, time
 from collections import Counter
-from mem_common import MEMORY_DIR, LINK_RE, EXTERNAL_NOTE, memory_files, parse_file, is_active, tokens
+from mem_common import MEMORY_DIR, LINK_RE, external_tag, memory_files, parse_file, is_active, tokens
 
 TOP = 3
 # raw BM25, name counted twice. Calibrated 2026-11 on a real brain (~470
@@ -141,8 +141,7 @@ def context(hits):
     lines = ["Anamnesis recall — memories that may bear on this prompt (descriptions only; "
              "read the file if it's relevant, ignore it if not):"]
     for _, name, typ, desc, path, src in hits:
-        tag = f" [{EXTERNAL_NOTE}]" if src == "external" else ""
-        lines.append(f"- {name} ({typ or '?'}){tag} — {desc}\n  {path}")
+        lines.append(f"- {name} ({typ or '?'}){external_tag(src)} — {desc}\n  {path}")
     return "\n".join(lines)
 
 
