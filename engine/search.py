@@ -97,6 +97,8 @@ def run(query, top=5, include_archived=False, links=False):
         con = connect()
         reindex(con)                      # incremental refresh so results are never stale
         results = search(query, top=top, con=con, include_archived=include_archived)
+        if not results:
+            print("[anamnesis-search] no matches", file=sys.stderr)
         for r in results:
             print(format_result(*r))
             if links:

@@ -14,7 +14,7 @@ done
 
 export ANAMNESIS_DIR="${ANAMNESIS_DIR:-$HOME/.anamnesis}"
 MEM="$ANAMNESIS_DIR"
-NODE="${ANAMNESIS_NODE:-$(hostname)}"
+NODE="${ANAMNESIS_NODE:-$(uname -n)}"
 INDEX_NODE="${ANAMNESIS_INDEX_NODE:-}"
 BRANCH="${ANAMNESIS_HUB_BRANCH:-main}"
 CORE_CAP="${ANAMNESIS_CORE_CAP:-12288}"
@@ -57,7 +57,7 @@ rm -f "$ierr"
 
 # 2'. Regenerate the derived INDEX.md (only on the designated index node, if set:
 # it is committed, so one writer avoids churn)
-if [ -z "$INDEX_NODE" ] || [ "$NODE" = "$INDEX_NODE" ] || [ "$(hostname)" = "$INDEX_NODE" ]; then
+if [ -z "$INDEX_NODE" ] || [ "$NODE" = "$INDEX_NODE" ] || [ "$(uname -n)" = "$INDEX_NODE" ]; then
   giwarn="$(PYTHONPATH="$ENGINE" python3 "$ENGINE/genindex.py" 2>&1 >/dev/null)"
   gicount="$(printf '%s\n' "$giwarn" | grep -c 'WARN')"
   [ "$gicount" -gt 0 ] && note+=("INDEX.md: ${gicount} file(s) with weak/missing frontmatter (genindex lint).")

@@ -196,7 +196,8 @@ def c_repo(ctx):
     r = git(ctx, "rev-parse", "--verify", "-q", "HEAD")
     if r.returncode:
         if git(ctx, "symbolic-ref", "-q", "HEAD").returncode == 0:
-            return DEGRADED, "no commits yet: the next sync commits and seeds the hub"
+            # a fresh install, not damage: maint or sync makes the first commit
+            return PASS, "new repository, no commits yet (maint or sync makes the first)"
         return FAIL, "HEAD does not resolve: repository damaged"
     r = git(ctx, "fsck", "--connectivity-only", "--no-dangling", "--no-progress", timeout=120)
     if r.returncode:

@@ -11,7 +11,7 @@ for cfg in "${ANAMNESIS_ENV:-}" "$HOME/.config/anamnesis/anamnesis.env"; do
   [ -n "$cfg" ] && [ -f "$cfg" ] && . "$cfg" && break
 done
 MEM="${ANAMNESIS_DIR:-$HOME/.anamnesis}"
-NODE="${ANAMNESIS_NODE:-$(hostname)}"
+NODE="${ANAMNESIS_NODE:-$(uname -n)}"
 
 # Claude Code passes the hook JSON on stdin (source: startup|resume|clear|compact).
 # Never wait on a terminal or a pipe nobody writes to.

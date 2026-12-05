@@ -226,8 +226,8 @@ def test_unborn_repo_is_not_critical(d):
     open(os.path.join(node, "MEMORY.md"), "w").write("# core\n")
     open(os.path.join(node, "NOW.n.md"), "w").write("# now\n")
     rep, c = doc(d, node, "--offline")
-    assert c["repo"]["status"] == "DEGRADED" and "no commits yet" in c["repo"]["detail"], c["repo"]
-    assert rep["exit"] == 1, rep
+    assert c["repo"]["status"] == "PASS" and "no commits yet" in c["repo"]["detail"], c["repo"]
+    assert rep["exit"] == 0, rep
 
 
 def test_unwritable_lock_is_a_diagnosis_not_a_crash(d):

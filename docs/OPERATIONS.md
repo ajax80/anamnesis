@@ -131,6 +131,10 @@ What it does **not** do:
 - **Linux only for sync.** It needs `flock` (util-linux). macOS is untested.
 - **The fleet assumes a trusted network and ssh keys.** There is no Anamnesis-level
   authentication.
+- **Without a hub, memory edits are not auto-committed.** Sync is what commits,
+  and with no hub it does nothing, so on a single machine only maint's INDEX.md
+  commits happen. For a full git history, commit by hand, or give the machine a
+  hub: a local bare repo (`git init --bare ~/memory.git`) is enough.
 - **One writer for INDEX.md.** Set `ANAMNESIS_INDEX_NODE` on a fleet, or nodes race
   to regenerate it.
 - **The maintenance changelog can be model-written.** It is labelled when it is;

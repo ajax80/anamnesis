@@ -114,7 +114,7 @@ Then seed your memory directory from the samples:
 ```bash
 mkdir -p ~/.anamnesis           # or wherever ANAMNESIS_DIR points
 cp samples/MEMORY.md samples/*-example.md ~/.anamnesis/
-cp samples/NOW.example.md ~/.anamnesis/NOW.$(hostname).md
+cp samples/NOW.example.md ~/.anamnesis/NOW.$(uname -n).md
 cd ~/.anamnesis && git init      # your private memory repo
 ```
 

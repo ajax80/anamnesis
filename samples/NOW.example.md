@@ -2,7 +2,7 @@
 
 > Smallest possible "where we are right now." Rewritten at each close-out and
 > injected at every session start. If this is stale, say so. Copy this to
-> `NOW.<your-node>.md` (e.g. `NOW.$(hostname).md`).
+> `NOW.<your-node>.md` (e.g. `NOW.$(uname -n).md`).
 
 **Last updated:** 2026-01-01 — 🟢 Widget-service v2 API shipped and deployed.
 
