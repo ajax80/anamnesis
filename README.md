@@ -141,9 +141,10 @@ printing `WARN …` / `NOTE …` lines.
 Point a SessionStart hook at [`hooks/session-start.sh`](hooks/session-start.sh)
 (see [`hooks/settings.snippet.json`](hooks/settings.snippet.json)). It prints
 your CORE, the live-state pointer, and the last maintenance report into context,
-then runs a throttled maintenance pass in the background. If your agent already
-loads `MEMORY.md` itself (Claude Code's auto-memory does, when `ANAMNESIS_DIR` is
-its memory directory), set `ANAMNESIS_CORE_LOADED=1` so CORE isn't printed twice.
+then runs a throttled maintenance pass in the background. When `ANAMNESIS_DIR` is
+a Claude Code memory directory (`~/.claude/projects/*/memory`), Claude Code loads
+`MEMORY.md` itself, so the hook skips CORE there; `ANAMNESIS_CORE_LOADED=0|1`
+overrides the guess either way.
 
 Point a UserPromptSubmit hook at [`hooks/prompt-recall.sh`](hooks/prompt-recall.sh)
 too, and every prompt is BM25-ranked against your memories. Short prompts count:
