@@ -15,21 +15,24 @@ IDLE = float(os.environ.get("ANAMNESIS_DAEMON_IDLE", 3 * 3600))
 CLIENT_TIMEOUT = float(os.environ.get("ANAMNESIS_RECALL_SEM_TIMEOUT", 0.25))
 
 
-def fingerprint():
-    # a helper started under another model config must not answer this one
-    model = E.FASTEMBED_MODEL if E.BACKEND == "fastembed" else E.MODEL
-    return f"{E.BACKEND}:{model}"
+fingerprint = E.fingerprint       # a helper under another model config must not answer this one
+
+
+def _private(d):
+    st = os.lstat(d)
+    # a dir someone else owns or can enter could hold a planted socket
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise PermissionError(f"{d}: not a private directory owned by uid {os.getuid()}")
 
 
 def runtime_dir(create=False):
     base = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/anamnesis-{os.getuid()}"
     d = os.path.join(base, "anamnesis")
     if create:
+        os.makedirs(base, mode=0o700, exist_ok=True)
         os.makedirs(d, mode=0o700, exist_ok=True)
-    st = os.lstat(d)
-    # a dir someone else owns or can enter could hold a planted socket
-    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
-        raise PermissionError(f"{d}: not a private directory owned by uid {os.getuid()}")
+    _private(base)      # in /tmp the parent could be pre-made by another user
+    _private(d)
     return d
 
 
@@ -46,7 +49,9 @@ def _ask(req, timeout):
     s.settimeout(timeout)
     try:
         s.connect(sock_path)
-        s.sendall(json.dumps(req).encode()[:MAX_REQ] + b"\n")
+        if _peer_uid(s) != os.getuid():
+            raise PermissionError("socket served by another user")   # whoever is listening, not where
+        s.sendall(_encode(req) + b"\n")
         buf = b""
         while not buf.endswith(b"\n"):
             chunk = s.recv(65536)
@@ -58,8 +63,19 @@ def _ask(req, timeout):
         s.close()
 
 
+def _encode(req):
+    # cut the text, never the encoded JSON: a cut mid-string is invalid JSON
+    text = req["text"]
+    while True:
+        b = json.dumps(dict(req, text=text), ensure_ascii=False).encode()
+        if len(b) < MAX_REQ:
+            return b
+        text = text[: len(text) * 3 // 4]
+
+
+# None on every failure (no backend, helper down or slow, another model):
+# the caller then stays keyword-only
 def query_vec(text, timeout=CLIENT_TIMEOUT):
-    """The query embedding, or None: no backend, helper down, slow, or another model."""
     if E.DISABLED:
         return None
     try:

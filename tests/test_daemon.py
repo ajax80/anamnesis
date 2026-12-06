@@ -200,6 +200,95 @@ def test_hook_end_to_end_with_daemon(d):
         p.wait(timeout=10)
 
 
+def test_long_and_unicode_prompts_still_embed(d):
+    env, _ = setup(d)
+    p = start(env)
+    try:
+        code = "import anamnesisd; v = anamnesisd.query_vec('what ' + 'é' * 5000 + ' x' * 4000); print('none' if v is None else len(v))"
+        assert client(env, code) == str(DIM)
+    finally:
+        p.terminate()
+        p.wait(timeout=10)
+
+
+def test_refuses_a_shared_parent_runtime_dir(d):
+    env, run = setup(d)
+    os.chmod(run, 0o755)                     # the base itself is enterable by others
+    p = start(env)
+    p.wait(timeout=20)
+    assert p.returncode != 0 and b"not a private directory" in p.stderr.read()
+    assert client(env, Q) == "none"
+
+
+def test_semantic_failure_keeps_keyword_hits(d):
+    R, m, db, files = corpus(d)
+    con = sqlite3.connect(db)
+    con.execute("UPDATE mem SET embedding=? WHERE path=?", (np.ones(DIM + 3, dtype=np.float32).tobytes(),
+                                                           os.path.join(m, "aunt_note.md")))
+    con.commit(); con.close()                # mixed dims among live rows: np.stack raises
+    hits = R.recall_hits("what about the gateway box login key", files, R.core_names(m), db,
+                         lambda t: vec("gateway"), floor=0.1)
+    assert "router_note" in [h[1] for h in hits], hits
+    def boom(t):
+        raise RuntimeError("semantic step blew up")
+    hits = R.recall_hits("what about the gateway box login key", files, R.core_names(m), db, boom, floor=0.1)
+    assert "router_note" in [h[1] for h in hits], hits
+
+
+def test_index_fingerprint_guards_mixing(d):
+    R, m, db, files = corpus(d)
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+    con.execute("INSERT INTO meta VALUES ('fingerprint', 'ollama:some-other-model')")
+    con.commit(); con.close()
+    exact = lambda t: vec("the relative who passed away last summer")
+    assert R.semantic_hit("what happened to my relative", files, R.core_names(m), db, exact) is None
+    env, _ = setup(d)
+    env.update(ANAMNESIS_DIR=m)
+    code = ("import indexer, sys\n"
+            "con = indexer.connect(indexer.DB_PATH)\n"
+            "n = indexer.reindex(con)\n"
+            "print(n, con.execute('select count(*) from mem').fetchone()[0], indexer.index_fingerprint(con))")
+    out = client(env, code)
+    assert out.split()[0] == "0" and out.split()[2] == "ollama:some-other-model", out   # refused, untouched
+    code2 = code.replace("indexer.reindex(con)", "indexer.reindex(con, rebuild=True)")
+    out = client(env, code2)
+    assert out.split()[2] == "fastembed:stub-model" and out.split()[1] == "3", out        # rebuilt, restamped
+
+
+def test_failed_rebuild_keeps_the_usable_index(d):
+    sys.path.insert(0, ENGINE)
+    R, m, db, files = corpus(d)
+    import indexer
+    con = sqlite3.connect(db)
+    before = con.execute("SELECT count(*) FROM mem").fetchone()[0]
+    calls = []
+    def flaky(t):
+        calls.append(t)
+        if len(calls) > 1:
+            raise RuntimeError("backend died")
+        return vec(t)
+    n = indexer.reindex(con, m, embed_fn=flaky, rebuild=True)
+    assert n == 0 and con.execute("SELECT count(*) FROM mem").fetchone()[0] == before
+
+
+def test_prompt_hook_restarts_an_idled_out_helper(d):
+    env, run = setup(d)
+    R, m, db, files = corpus(d)
+    envh = dict(env, ANAMNESIS_DIR=m, ANAMNESIS_PYTHON=sys.executable, ANAMNESIS_RECALL_STATE=os.path.join(d, "seen"))
+    subprocess.run([os.path.join(ROOT, "hooks", "prompt-recall.sh")], input='{"prompt":"hi","session_id":"t"}',
+                   env=envh, capture_output=True, text=True, timeout=30)
+    sock = os.path.join(run, "anamnesis", "embed.sock")
+    for _ in range(100):
+        if os.path.exists(sock):
+            break
+        time.sleep(0.05)
+    try:
+        assert os.path.exists(sock), "hook did not start the helper"
+    finally:
+        subprocess.run([sys.executable, os.path.join(ENGINE, "anamnesisd.py"), "stop"], env=env, capture_output=True)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     passed = 0

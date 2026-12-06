@@ -5,7 +5,9 @@
 # recalled even when nobody thought to search for it.
 #
 # Any failure prints nothing and exits 0: recall must never block a prompt.
-# No numpy, no embed backend: it runs on every prompt.
+# BM25 needs no numpy and no embed backend. The optional semantic step (below)
+# runs only on question-shaped prompts, needs numpy and a resident embedder
+# (anamnesisd or Ollama), and drops out silently without them.
 import os, re, sys, json, math, time, sqlite3, hashlib
 from urllib.parse import quote
 from collections import Counter
@@ -131,9 +133,14 @@ def semantic_hit(prompt, files, skip, db_path, qvec):
     v = np.asarray(v, dtype=np.float32)
     con = sqlite3.connect(f"file:{quote(db_path)}?mode=ro", uri=True)
     try:
+        fp = con.execute("SELECT value FROM meta WHERE key='fingerprint'").fetchone() \
+            if con.execute("SELECT 1 FROM sqlite_master WHERE name='meta'").fetchone() else None
         rows = con.execute("SELECT path, embedding FROM mem").fetchall()
     finally:
         con.close()
+    from embed import fingerprint
+    if fp and fp[0] != fingerprint():
+        return None                         # index from another model: cosines would be noise
     keep = [(p, b) for p, b in rows
             if files.get(p, {}).get("active") and os.path.basename(p)[:-3] not in skip]
     if not keep:
@@ -152,7 +159,10 @@ def semantic_hit(prompt, files, skip, db_path, qvec):
 
 def recall_hits(prompt, files, skip, db_path, qvec, floor=FLOOR):
     hits = rank(prompt, files, skip=skip, floor=floor)
-    s = semantic_hit(prompt, files, skip | {h[1] for h in hits}, db_path, qvec)
+    try:
+        s = semantic_hit(prompt, files, skip | {h[1] for h in hits}, db_path, qvec)
+    except Exception:
+        s = None                            # a broken semantic step must not cost the keyword hits
     return hits + [s] if s else hits
 
 

@@ -10,6 +10,11 @@ DISABLED = BACKEND == "none"
 BODY_CAP = 3000  # keep Title+Type+Description header + body under the embed model's context
 
 
+def fingerprint():
+    # vectors from different models are not comparable even at equal length
+    return f"{BACKEND}:{FASTEMBED_MODEL if BACKEND == 'fastembed' else MODEL}"
+
+
 def build_payload(name, typ, description, body):
     header = f"Title: {name}\nType: {typ}\nDescription: {description}\n\nBody:\n"
     return header + (body or "")[:BODY_CAP]

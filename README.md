@@ -181,8 +181,10 @@ recall then also matches by meaning, but only for prompts shaped like a question
 That lifted recall on the owner's own questions from 0.53 to 0.74; see
 [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
 - **Cost:** about 950 MB of RAM while running.
-- **Shutdown:** it exits after 3 hours idle (`ANAMNESIS_DAEMON_IDLE`, seconds).
-- **Opt out:** `ANAMNESIS_DAEMON=0` keeps recall keyword-only.
+- **Shutdown:** it exits after 3 hours idle (`ANAMNESIS_DAEMON_IDLE`, seconds),
+  and the next prompt starts it again.
+- **Opt out:** `ANAMNESIS_RECALL_SEMANTIC=0` keeps recall keyword-only with any
+  backend. `ANAMNESIS_DAEMON=0` only stops the helper from being started.
 - **Fallback:** if the helper is down, slow (over 250 ms) or running another
   model, recall silently stays keyword-only.
 - **Boundaries:** it listens only on a socket in a private runtime directory,
