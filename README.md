@@ -173,6 +173,31 @@ mid-rebase is CRITICAL, because sync cannot run.
 `--json` gives the same report machine-readable; `--offline` skips everything
 that needs the network (the embed backend, the hub).
 
+### Semantic prompt recall (anamnesisd)
+
+With `ANAMNESIS_EMBED_BACKEND=fastembed`, the SessionStart hook starts
+`anamnesisd`, a per-user helper that keeps the embedding model loaded. Prompt
+recall then also matches by meaning, but only for prompts shaped like a question.
+That lifted recall on the owner's own questions from 0.53 to 0.74; see
+[`docs/BENCHMARK.md`](docs/BENCHMARK.md).
+- **Cost:** about 950 MB of RAM while running.
+- **Shutdown:** it exits after 3 hours idle (`ANAMNESIS_DAEMON_IDLE`, seconds),
+  and the next prompt starts it again.
+- **Opt out:** `ANAMNESIS_RECALL_SEMANTIC=0` keeps recall keyword-only with any
+  backend. `ANAMNESIS_DAEMON=0` only stops the helper from being started.
+- **Fallback:** if the helper is down, slow (over 250 ms) or running another
+  model, recall silently stays keyword-only.
+- **Boundaries:** it listens only on a socket in a private runtime directory,
+  answers only its own user, and has no access to memory. It turns text into an
+  embedding and nothing else.
+
+```bash
+anamnesis daemon status      # up/down and query latency
+anamnesis daemon stop
+```
+
+With Ollama as the backend no helper is needed: Ollama is already resident.
+
 ### Wire it into Claude Code
 
 Point a SessionStart hook at [`hooks/session-start.sh`](hooks/session-start.sh)

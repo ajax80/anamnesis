@@ -78,5 +78,46 @@ hit@3 by set:
 - **The first published draft of these numbers was wrong.** It scored recall
   without the CORE skip and against an unrefreshed index. Review caught both.
 
+## Semantic prompt recall (anamnesisd), 2026-12-05
+
+Two extra sets were used for the work below:
+- `dev`: 20 questions in everyday wording, written to diagnose the gap.
+- `noise`: 70 real conversational prompts from the owner's sessions, where the
+  right result is to inject nothing.
+
+**What did not work.** All of these were tried on dev and noise only:
+- Lowering the BM25 floor, loosening the word gates, and stemming. Every gain on
+  dev doubled the junk on noise, and stemming made dev worse.
+- Adding the nomic task prefixes (`search_query:` and `search_document:`). They
+  raise every similarity, junk included, and do not widen the gap. Semantic search
+  gained about 2 questions in 58, within noise. Not adopted.
+- Gating on similarity margin, z-score, or agreement with BM25. None beat a plain
+  cosine cutoff.
+
+**What did.** Search by meaning only when the prompt is shaped like a question
+(it starts with a question word or contains `?`), and add the single closest
+memory if its cosine is at least 0.55. Confirmations like "yes go ahead" skip it.
+The gate was fixed on the dev sets, then run once on the held-out set without
+adjustment.
+
+| set | in context before | after |
+|---|---|---|
+| heldout (19) | 0.53 | **0.74** |
+| failures (20) | 0.80 | 0.90 |
+| independent (18) | 0.83 | 0.83 |
+| dev (20) | 0.65 | 0.75 |
+| unanswerable (3): injected anything | 0 | 0 |
+| noise (70): injected anything | 7 | 11 |
+
+The cost is 4 more of 70 conversational prompts with a stray memory description.
+
+`anamnesisd` keeps the embedding model loaded, because loading it costs about
+1.4 s and that is too slow for every prompt.
+- **Speed:** a query embedding takes about 22 ms. A question-shaped prompt's hook
+  run takes about 300 ms end to end, against about 135 ms without the semantic
+  step.
+- **Memory:** about 950 MB RSS while the helper is running.
+- **When it is down:** recall is keyword-only, exactly as before.
+
 Not measured yet: corpus sizes of 1k, 10k and 100k (scaling), answer accuracy, a
 no-memory control, and poisoning resistance.

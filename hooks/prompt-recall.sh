@@ -10,5 +10,12 @@ for cfg in "${ANAMNESIS_ENV:-}" "$HOME/.config/anamnesis/anamnesis.env"; do
   [ -n "$cfg" ] && [ -f "$cfg" ] && { set -a; . "$cfg"; set +a; break; }
 done
 export ANAMNESIS_DIR="${ANAMNESIS_DIR:-$HOME/.anamnesis}"
+# anamnesisd exits when idle; a long-open session would stay keyword-only, so
+# restart it here (a stat per prompt; a second start exits at once)
+backend="${ANAMNESIS_EMBED_BACKEND:-}"
+if [ "${backend,,}" = fastembed ] && [ "${ANAMNESIS_DAEMON:-1}" != 0 ]; then
+  rt="${XDG_RUNTIME_DIR:-/tmp/anamnesis-$(id -u)}/anamnesis/embed.sock"
+  [ -S "$rt" ] || ( setsid "${ANAMNESIS_PYTHON:-python3}" "$ENGINE/anamnesisd.py" serve </dev/null >/dev/null 2>&1 & )
+fi
 timeout 2 env PYTHONPATH="$ENGINE" "${ANAMNESIS_PYTHON:-python3}" "$ENGINE/recall.py" 2>/dev/null
 exit 0
