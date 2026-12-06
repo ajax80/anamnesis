@@ -30,7 +30,9 @@ def bm25_rank(query, docs, k1=1.5, b=0.75):
     return sorted(scores, key=scores.get, reverse=True)
 
 
-def search(query, top=5, con=None, embed_fn=default_embed, memdir=MEMORY_DIR, include_archived=False):
+# The separate rankings before fusion. bench measures each on its own, so they
+# come from here rather than a copy that could drift from what search runs.
+def rankings(query, con=None, embed_fn=default_embed, memdir=MEMORY_DIR, include_archived=False, semantic=True):
     con = con or connect()
     rows = {r[0]: r for r in con.execute("SELECT path,name,type,description,embedding FROM mem")}
     meta, docs, srcs = {}, {}, {}
@@ -41,9 +43,9 @@ def search(query, top=5, con=None, embed_fn=default_embed, memdir=MEMORY_DIR, in
         meta[path] = (rec["name"] or os.path.basename(path)[:-3], rec["type"], rec["description"] or "")
         srcs[path] = rec["source"]
         docs[path] = f"{meta[path][0]} {meta[path][0]} {meta[path][2]} {rec['body']}"
-    rankings = [bm25_rank(query, docs)]
+    ranks = [bm25_rank(query, docs)]
     emb = [p for p in meta if p in rows]
-    if emb and not (DISABLED and embed_fn is default_embed):
+    if semantic and emb and not (DISABLED and embed_fn is default_embed):
         try:
             q = np.asarray(embed_fn(query), dtype=np.float32)
         except Exception as e:
@@ -51,13 +53,18 @@ def search(query, top=5, con=None, embed_fn=default_embed, memdir=MEMORY_DIR, in
         else:
             M = np.stack([from_blob(rows[p][4]) for p in emb])
             sims = (M / (np.linalg.norm(M, axis=1, keepdims=True) + 1e-9)) @ (q / (np.linalg.norm(q) + 1e-9))
-            rankings.append([emb[i] for i in np.argsort(-sims)])
+            ranks.append([emb[i] for i in np.argsort(-sims)])
+    return meta, srcs, ranks
+
+
+def search(query, top=5, con=None, embed_fn=default_embed, memdir=MEMORY_DIR, include_archived=False):
+    meta, srcs, ranks = rankings(query, con, embed_fn, memdir, include_archived)
     fused = {}
-    for ranking in rankings:
+    for ranking in ranks:
         for rank, path in enumerate(ranking):
             fused[path] = fused.get(path, 0.0) + 1.0 / (RRF_K + rank + 1)
     best = sorted(fused, key=fused.get, reverse=True)[:top]
-    return [(fused[p] * RRF_K / len(rankings), *meta[p], p, srcs[p]) for p in best]
+    return [(fused[p] * RRF_K / len(ranks), *meta[p], p, srcs[p]) for p in best]
 
 
 def linked(path, memdir=MEMORY_DIR):
