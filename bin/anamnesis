@@ -30,6 +30,7 @@ case "$cmd" in
   retire)   pyrun retire.py "$@" ;;
   check)    pyrun selfcheck.py "$ANAMNESIS_NODE" ;;
   doctor)   pyrun doctor.py "$@" ;;
+  bench)    pyrun bench.py "$@" ;;
   version|--version) cat "$SELF/VERSION" ;;
   sync)     exec "$SELF/bin/anamnesis-sync" "$@" ;;
   note)     case "${1:-}" in
@@ -55,6 +56,7 @@ anamnesis — plain-text long-term memory for AI agents
   anamnesis miss "<what>" [--query Q] [--found SLUG]   log a recall miss (maint re-checks it)
   anamnesis maint [--maybe]              nightly self-audit + changelog
   anamnesis doctor [--json] [--offline]   operational diagnosis, read-only; exit 0 ok/1 degraded/2 critical/3 unknown
+  anamnesis bench QUERIES.jsonl [--set S] [--json]   retrieval benchmark (keyword/semantic/hybrid/recall)
   anamnesis check                        health: INDEX coverage, embeddings fresh, search smoke test, retired terms
   anamnesis retire <slug> [--by <slug>|--archive]   mark a memory superseded/archived
   anamnesis retire --check               audit superseded_by chains (cycles, missing, ends archived)

@@ -280,6 +280,8 @@ keeps ranking by keyword. No `jq`? The changelog becomes a file list.
 
 ## Operations, security boundaries, limitations
 
+[`docs/BENCHMARK.md`](docs/BENCHMARK.md): retrieval benchmark method and baseline.
+
 [`docs/OPERATIONS.md`](docs/OPERATIONS.md): backup and recovery, what Anamnesis
 does and does not protect, and the known limitations. Release notes:
 [`CHANGELOG.md`](CHANGELOG.md).
