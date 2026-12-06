@@ -6,7 +6,8 @@
 #
 # Any failure prints nothing and exits 0: recall must never block a prompt.
 # No numpy, no embed backend: it runs on every prompt.
-import os, re, sys, json, math, time, hashlib
+import os, re, sys, json, math, time, sqlite3, hashlib
+from urllib.parse import quote
 from collections import Counter
 from mem_common import MEMORY_DIR, LINK_RE, external_tag, memory_files, parse_file, is_active, tokens
 
@@ -95,6 +96,64 @@ def rank(prompt, files, skip=(), top=TOP, floor=FLOOR):
             hits.append((sc, stem, e["type"], e["desc"], path, e.get("src", "")))
     hits.sort(key=lambda h: h[0], reverse=True)
     return hits[:top]
+
+
+# Semantic recall, measured on 2026-12-05 (docs/BENCHMARK.md): BM25 misses
+# questions asked in everyday words ("what happened to my aunt"). A meaning
+# match helps there, but on chit-chat ("yes go ahead") similarity alone cannot
+# tell answer from noise. So it only runs on question-shaped prompts, and adds
+# at most one memory. The gate was chosen on the dev sets and confirmed once on
+# the held-out set; retuning it on held-out questions would void that check.
+QUESTION = re.compile(r"^(what|who|whom|where|when|why|how|which|is|am|are|was|were|do|does|did|"
+                      r"can|could|has|have|had|whats|what's|who's|where's)\b", re.I)
+SEM_FLOOR = 0.55
+
+
+def _sem_floor():
+    try:
+        return float(os.environ.get("ANAMNESIS_RECALL_SEM_FLOOR", SEM_FLOOR))
+    except ValueError:
+        return SEM_FLOOR
+
+
+def semantic_hit(prompt, files, skip, db_path, qvec):
+    if os.environ.get("ANAMNESIS_RECALL_SEMANTIC", "1") == "0":
+        return None
+    if not (QUESTION.match(prompt) or "?" in prompt) or not os.path.exists(db_path):
+        return None
+    try:
+        import numpy as np                  # optional: without it recall stays keyword-only
+    except ImportError:
+        return None
+    v = qvec(prompt)
+    if v is None:
+        return None
+    v = np.asarray(v, dtype=np.float32)
+    con = sqlite3.connect(f"file:{quote(db_path)}?mode=ro", uri=True)
+    try:
+        rows = con.execute("SELECT path, embedding FROM mem").fetchall()
+    finally:
+        con.close()
+    keep = [(p, b) for p, b in rows
+            if files.get(p, {}).get("active") and os.path.basename(p)[:-3] not in skip]
+    if not keep:
+        return None
+    M = np.stack([np.frombuffer(b, dtype=np.float32) for _, b in keep])
+    if M.shape[1] != v.shape[0]:
+        return None                         # index built by another model: not comparable
+    sims = (M @ v) / (np.linalg.norm(M, axis=1) * np.linalg.norm(v) + 1e-9)
+    i = int(np.argmax(sims))
+    if sims[i] < _sem_floor():
+        return None
+    path = keep[i][0]
+    e = files[path]
+    return (float(sims[i]), os.path.basename(path)[:-3], e["type"], e["desc"], path, e.get("src", ""))
+
+
+def recall_hits(prompt, files, skip, db_path, qvec, floor=FLOOR):
+    hits = rank(prompt, files, skip=skip, floor=floor)
+    s = semantic_hit(prompt, files, skip | {h[1] for h in hits}, db_path, qvec)
+    return hits + [s] if s else hits
 
 
 # stems CORE already links: their pointer line is in context every session
@@ -186,8 +245,9 @@ def main():
     state = os.environ.get("ANAMNESIS_RECALL_STATE") or os.path.join(memdir, ".index", "recall-seen")
     files = load_corpus(memdir, os.path.join(memdir, ".index", "recall-cache.json"))
     rev = {os.path.basename(p)[:-3]: _rev(e) for p, e in files.items()}
-    hits = rank(prompt, files, skip=core_names(memdir) | still_seen(load_seen(state, session), rev),
-                floor=_floor())
+    from anamnesisd import query_vec
+    hits = recall_hits(prompt, files, core_names(memdir) | still_seen(load_seen(state, session), rev),
+                       os.path.join(memdir, ".index", "mem.db"), query_vec, floor=_floor())
     if not hits:
         return
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",

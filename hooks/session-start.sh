@@ -16,8 +16,8 @@ NODE="${ANAMNESIS_NODE:-$(uname -n)}"
 # Claude Code passes the hook JSON on stdin (source: startup|resume|clear|compact).
 # Never wait on a terminal or a pipe nobody writes to.
 input=""; [ -t 0 ] || input="$(timeout 3 cat 2>/dev/null)"
+ENGINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../engine" && pwd)"
 if [ -n "$input" ]; then
-  ENGINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../engine" && pwd)"
   printf '%s' "$input" | ANAMNESIS_DIR="$MEM" ANAMNESIS_RECALL_STATE="${ANAMNESIS_RECALL_STATE:-}" \
     PYTHONPATH="$ENGINE" timeout 5 "${ANAMNESIS_PYTHON:-python3}" "$ENGINE/recall.py" reset >/dev/null 2>&1
 fi
@@ -47,3 +47,13 @@ if [ -f "$MEM/_maint.md" ]; then
 fi
 
 ( "$ANAMNESIS_BIN" maint --maybe >/dev/null 2>&1 & )
+
+# Semantic prompt recall needs the embedding model loaded; anamnesisd keeps it
+# resident (one per user: a second start exits at once). Until it is up, or if
+# it never comes up, recall is keyword-only. ANAMNESIS_DAEMON=0 opts out.
+backend="${ANAMNESIS_EMBED_BACKEND:-}"
+if [ "${backend,,}" = fastembed ] && [ "${ANAMNESIS_DAEMON:-1}" != 0 ]; then
+  ( [ -n "${cfg:-}" ] && [ -f "$cfg" ] && { set -a; . "$cfg"; set +a; }
+    export ANAMNESIS_DIR="$MEM"
+    setsid "${ANAMNESIS_PYTHON:-python3}" "$ENGINE/anamnesisd.py" serve </dev/null >/dev/null 2>&1 & )
+fi

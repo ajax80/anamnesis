@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `anamnesis bench`: retrieval benchmark harness, with the method and baseline in docs/BENCHMARK.md.
+- Semantic prompt recall through `anamnesisd`, a resident embedding helper. Recall on the owner's held-out questions rose from 0.53 to 0.74; 4 more of 70 conversational prompts get a stray memory.
+
 ## 0.1.0 — 2026-12-05
 
 First tagged release: the baseline the project builds on and measures against.

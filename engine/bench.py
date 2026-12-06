@@ -14,6 +14,7 @@ from mem_common import MEMORY_DIR, memory_files, parse_file, is_active
 import search as S
 import recall as R
 from indexer import connect, reindex, EmbedUnavailable, DB_PATH
+import embed as E
 from embed import DISABLED, BACKEND
 
 K = (3, 10)
@@ -23,7 +24,7 @@ def stem(p):
     return os.path.basename(p)[:-3]
 
 
-def configs(memdir, con, cache):
+def configs(memdir, con, cache, db, qvec):
     def keyword(q):
         return S.rankings(q, con, memdir=memdir, semantic=False)[2][0]
 
@@ -40,7 +41,7 @@ def configs(memdir, con, cache):
         # what the hook injects on a session's first mention, floor and all: it skips what
         # CORE already shows, and reloads its corpus cache per prompt, so that is timed too
         files = R.load_corpus(memdir, cache)
-        return [h[4] for h in R.rank(q, files, skip=core, floor=R._floor())]
+        return [h[4] for h in R.recall_hits(q, files, core, db, qvec, floor=R._floor())]
 
     out = {"keyword": keyword, "hybrid": hybrid, "recall": recall}
     if not DISABLED:
@@ -89,7 +90,10 @@ def run(qfile, memdir, sets=None):
                 reindex(con, memdir, strict=True)
             except EmbedUnavailable as e:
                 sys.exit(f"[anamnesis-bench] embed backend unavailable ({e}); not measuring")
-        cfg = configs(memdir, con, os.path.join(tmp, "recall.json"))
+        # the hook asks anamnesisd for the query vector; the same model in process gives
+        # the same vector, so ranking is measured exactly (latency is not the hook's)
+        qvec = None if DISABLED else (lambda t: E.embed(t))
+        cfg = configs(memdir, con, os.path.join(tmp, "recall.json"), db, qvec or (lambda t: None))
         for f in cfg.values():          # warm-up: model load and caches stay out of the timings
             f("warm up the embedding model")
         # a dead backend would turn hybrid into keyword under hybrid's name: refuse instead
