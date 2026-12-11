@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `anamnesis open-items` (also counted by `check`/`maint`): open-item lines that a later line, a topic file (for NOW) or a commit subject in `ANAMNESIS_REPOS` reports done. Strong tokens only; NOTE, never WARN.
 - `anamnesis bench`: retrieval benchmark harness, with the method and baseline in docs/BENCHMARK.md.
 - Semantic prompt recall through `anamnesisd`, a resident embedding helper. Recall on the owner's held-out questions rose from 0.53 to 0.74; 4 more of 70 conversational prompts get a stray memory.
 

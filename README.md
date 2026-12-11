@@ -233,6 +233,15 @@ on a ~470-file brain. A small brain scores lower, so lower the floor there.
   survives a crash or a context compaction. The SessionStart hook prints a leftover
   scratch; fold it into NOW at close-out, then `anamnesis note --clear`. `maint`
   flags notes left unfolded past 24h.
+- **Stale open items.** Memory is mostly appended to: when a follow-up lands, the
+  landing is a new line and the old `Follow-ups:`/`Next:`/`TODO` line stays, so a
+  later session offers finished work. `anamnesis open-items` lists open-item lines
+  whose strong token (`#123`, `snake_case`, a three-hump CamelCase name) a later
+  line of the same file reports done in the same sentence, or, for `NOW.<node>.md`,
+  any topic file does. Set `ANAMNESIS_REPOS` (colon-separated repo paths) to also
+  match recent commit subjects (`(#123)` or the snake_case name). Lines with no
+  strong token are never flagged. Strike what you confirm at its source
+  (`~~item~~ DONE #123`); struck items are skipped. `check` and `maint` report the count.
 
 The format is a plain
 directory of Markdown, so it works with any agent that can read files and shell

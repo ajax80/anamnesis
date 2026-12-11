@@ -29,6 +29,7 @@ case "$cmd" in
   genindex) pyrun genindex.py "$@" ;;
   retire)   pyrun retire.py "$@" ;;
   check)    pyrun selfcheck.py "$ANAMNESIS_NODE" ;;
+  open-items) pyrun openitems.py "$ANAMNESIS_NODE" ;;
   doctor)   pyrun doctor.py "$@" ;;
   bench)    pyrun bench.py "$@" ;;
   daemon)   pyrun anamnesisd.py "${@:-status}" ;;
@@ -59,7 +60,8 @@ anamnesis — plain-text long-term memory for AI agents
   anamnesis doctor [--json] [--offline]   operational diagnosis, read-only; exit 0 ok/1 degraded/2 critical/3 unknown
   anamnesis daemon [serve|stop|status]  resident embedding helper for semantic prompt recall
   anamnesis bench QUERIES.jsonl [--set S] [--json]   retrieval benchmark (keyword/semantic/hybrid/recall)
-  anamnesis check                        health: INDEX coverage, embeddings fresh, search smoke test, retired terms
+  anamnesis check                        health: INDEX coverage, embeddings fresh, search smoke test, retired terms, stale open items
+  anamnesis open-items                   open-item lines (Open:/Next:/TODO/follow-up…) that a later line or a commit says are done
   anamnesis retire <slug> [--by <slug>|--archive]   mark a memory superseded/archived
   anamnesis retire --check               audit superseded_by chains (cycles, missing, ends archived)
   anamnesis config                       show resolved configuration
