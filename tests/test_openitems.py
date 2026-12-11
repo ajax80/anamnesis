@@ -104,6 +104,41 @@ def test_missing_repo_is_quiet(d):
     assert notes(d, repos=[os.path.join(d, "nope")]) == []
 
 
+def test_capitalised_and_other_negations_are_not_evidence(d):
+    write(d, "proj", "Next: wire can_reload.\ncan_reload: Not merged, review pending.\n"
+                     "can_reload never merged either; can_reload isn't DONE.")
+    assert notes(d) == [], notes(d)
+
+
+def test_negated_done_keeps_the_item_open(d):
+    write(d, "proj", "Open: wire_b — NOT MERGED.\nwire_b MERGED at last.")
+    (n,) = notes(d)
+    assert "proj.md:7:" in n, n
+
+
+def test_hyphenated_words_are_not_markers(d):
+    write(d, "proj", "switched to open-source license for wire_b.\nnext-day plan for wire_b.\nwire_b MERGED.")
+    assert notes(d) == [], notes(d)
+
+
+def test_pr_ref_needs_the_repo_named_when_several(d):
+    a = repo(d, ["fix typo (#10)"])
+    b = os.path.join(d, "other")
+    os.mkdir(b)
+    subprocess.run(["git", "-C", b, "init", "-q"], check=True)
+    write(d, "proj", "Open: PR #10 awaiting review.")
+    assert notes(d, repos=[a, b]) == [], "an unnamed repo's #10 is not this #10"
+    write(d, "proj", "Open: repo PR #10 awaiting review.")
+    (n,) = notes(d, repos=[a, b])
+    assert "#10" in n, n
+
+
+def test_reverts_and_mentions_are_not_evidence(d):
+    r = repo(d, ['Revert "logind leftovers (#667)"', "WIP can_reload", "see (#668) for context"])
+    write(d, "proj", "Open: #667 needs a redo. Next: can_reload follow-up. Pending: #668.")
+    assert notes(d, repos=[r]) == [], notes(d, repos=[r])
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     passed = 0

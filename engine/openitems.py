@@ -7,11 +7,13 @@
 import os, re, subprocess, sys
 from mem_common import MEMORY_DIR, memory_files, parse_file, is_active
 
-OPEN_RE = re.compile(
-    r"\b(?:open|next|todo|remaining|follow-?ups?|pending|deferred|leftovers?)\b\s*[:—-]"
-    r"|\bTODO\b|\bnot (?:yet )?(?:done|built|fixed|merged|deployed|committed)\b", re.I)
-# A done word, not negated ("not merged", "not yet merged").
-DONE_RE = re.compile(r"(?<!not )(?<!not yet )\b(?i:merged|landed|shipped)\b|\b(?:DONE|FIXED|CLOSED|RESOLVED)\b")
+# the marker needs a colon or a spaced dash: "open-source" and "next-day" are not items
+MARKER_RE = re.compile(
+    r"\b(?:open|next|todo|remaining|follow-?ups?|pending|deferred|leftovers?)\b(?::|\s+[—-]\s)", re.I)
+BARE_RE = re.compile(r"\bTODO\b|\bnot (?:yet )?(?:done|built|fixed|merged|deployed|committed)\b", re.I)
+DONE_RE = re.compile(r"\b(?i:merged|landed|shipped)\b|\b(?:DONE|FIXED|CLOSED|RESOLVED)\b")
+NEGATED_RE = re.compile(r"\b(?:not|never|isn't|wasn't|aren't|no longer)\s+(?:yet\s+|been\s+)?$", re.I)
+NOT_EVIDENCE = re.compile(r"^(?:revert|wip\b|fixup!|squash!)", re.I)
 # a struck item and its "DONE #nnn" note: the note is not a new open item
 STRUCK_RE = re.compile(r"~~.*?~~(?:\s*(?:DONE|FIXED|MERGED|CLOSED)\b[^,.;]*)?")
 PR_RE = re.compile(r"(?<![\w&])#(\d{2,6})\b")
@@ -23,15 +25,25 @@ SENT_RE = re.compile(r"(?<=[.!?;])\s+|\s—\s|\s\|\s")
 GIT_SINCE = os.environ.get("ANAMNESIS_OPENITEMS_SINCE", "120 days ago")
 
 
+def says_done(text):
+    # "Not merged", "never merged", "isn't DONE" are not evidence
+    return any(not NEGATED_RE.search(text[max(0, m.start() - 16):m.start()])
+               for m in DONE_RE.finditer(text))
+
+
 def open_clause(line):
     # only what follows the marker is open; the rest of the line may be news
     line = STRUCK_RE.sub("", line)
-    m = OPEN_RE.search(line)
-    if not m:
-        return None
-    clause = line[m.end():] if m.group(0).rstrip().endswith((":", "—", "-")) else line[m.start():]
+    m = MARKER_RE.search(line)
+    if m:
+        clause = line[m.end():]
+    else:
+        m = BARE_RE.search(line)
+        if not m:
+            return None
+        clause = line[m.start():]
     clause = re.split(r"(?<=[.!?])\s|\s—\s|\s→\s", clause, maxsplit=1)[0]
-    return None if DONE_RE.search(clause) else clause
+    return None if says_done(clause) else clause
 
 
 def strong_tokens(clause):
@@ -45,7 +57,7 @@ def git_token(tok):
 
 def reports_done(line, tok):
     # the token and the done word in one sentence, not just on one long line
-    return any(DONE_RE.search(x) and _has(x, tok) for x in SENT_RE.split(STRUCK_RE.sub("", line)))
+    return any(says_done(x) and _has(x, tok) for x in SENT_RE.split(STRUCK_RE.sub("", line)))
 
 
 def _has(text, tok):
@@ -54,7 +66,7 @@ def _has(text, tok):
 
 def done_lines(lines):
     return [(i, l) for i, l in enumerate(lines, 1)
-            if DONE_RE.search(STRUCK_RE.sub("", l)) and not open_clause(l)]
+            if says_done(STRUCK_RE.sub("", l)) and not open_clause(l)]
 
 
 def git_subjects(repos):
@@ -66,7 +78,9 @@ def git_subjects(repos):
         except (OSError, subprocess.TimeoutExpired):
             continue
         if p.returncode == 0:
-            out += [(os.path.basename(os.path.normpath(r)), s) for s in p.stdout.splitlines()]
+            name = os.path.basename(os.path.normpath(r))
+            # a revert or a work-in-progress commit is not the work landing
+            out += [(name, s) for s in p.stdout.splitlines() if not NOT_EVIDENCE.match(s.split(" ", 1)[-1])]
     return out
 
 
@@ -82,6 +96,20 @@ def _sources(memdir, node):
     return srcs, (now if now and os.path.isfile(now) else None)
 
 
+def _norm(x):
+    return re.sub(r"[^a-z0-9]", "", x.lower())
+
+
+def commit_matches(repo, subject, tok, scope):
+    if tok.startswith("#"):
+        # PR numbers collide across repos: with several configured, the line or
+        # its file must name the repo. Squash merges end the subject with (#n).
+        if scope is not None and re.split(r"[-_.]", repo.lower())[0] not in scope:
+            return False
+        return subject.rstrip().endswith(f"({tok})")
+    return _has(subject.split(" ", 1)[-1], tok)
+
+
 def check(memdir=MEMORY_DIR, node=None, repos=()):
     topics, now = _sources(memdir, node)
     text = {}
@@ -92,6 +120,7 @@ def check(memdir=MEMORY_DIR, node=None, repos=()):
             continue
     topic_done = [(p, i, l) for p in topics if p in text for i, l in done_lines(text[p])]
     commits = git_subjects(repos) if repos else []
+    many = len({os.path.basename(os.path.normpath(x)) for x in repos}) > 1
     notes = []
     for p, lines in text.items():
         mine = done_lines(lines)
@@ -100,6 +129,7 @@ def check(memdir=MEMORY_DIR, node=None, repos=()):
             if not clause:
                 continue
             toks = strong_tokens(clause)
+            scope = _norm(os.path.basename(p) + " " + line) if many else None
             hit = None
             for tok in sorted(toks):
                 # same file: only a later line can report it done
@@ -113,8 +143,7 @@ def check(memdir=MEMORY_DIR, node=None, repos=()):
                     if ev:
                         hit = (tok, f"{os.path.basename(ev[0])}: {ev[1].strip()[:90]}")
                         break
-                c = next(((r, s) for r, s in commits if git_token(tok)
-                          and ((tok.startswith("#") and f"({tok})" in s) or (not tok.startswith("#") and _has(s, tok)))), None)
+                c = next(((r, s) for r, s in commits if git_token(tok) and commit_matches(r, s, tok, scope)), None)
                 if c:
                     hit = (tok, f"{c[0]} commit {c[1][:90]}")
                     break
