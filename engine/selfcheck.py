@@ -58,6 +58,14 @@ def check(memdir=MEMORY_DIR, node=None):
             hits = [k for k, t in texts.items() if rx.search(t) and k.split(".md")[0] not in allowed and k.split(" ")[0] not in allowed]
             if hits:
                 note.append(f"retired term '{term}' still in present-tense text: {', '.join(hits[:4])}" + (f" +{len(hits)-4}" if len(hits) > 4 else ""))
+    try:
+        import openitems
+        stale = openitems.check(memdir, node, openitems.repos_from_env())
+        if stale:
+            note.append(f"{len(stale)} open item(s) may already be done (anamnesis open-items lists them): "
+                        + ", ".join(x.split(": open item")[0] for x in stale[:3]) + (" …" if len(stale) > 3 else ""))
+    except Exception as e:
+        note.append(f"open-items lint failed: {type(e).__name__}: {e}")
     return warn, note
 
 
