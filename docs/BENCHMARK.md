@@ -116,7 +116,8 @@ The cost is 4 more of 70 conversational prompts with a stray memory description.
 - **Speed:** a query embedding takes about 22 ms. A question-shaped prompt's hook
   run takes about 300 ms end to end, against about 135 ms without the semantic
   step.
-- **Memory:** about 950 MB RSS while the helper is running.
+- **Memory:** about 950 MB RSS while the helper is running (since 2026-12-31: about
+  600 MB, with the same vectors).
 - **When it is down:** recall is keyword-only, exactly as before.
 
 Not measured yet: corpus sizes of 1k, 10k and 100k (scaling), answer accuracy, a

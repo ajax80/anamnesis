@@ -117,6 +117,15 @@ def _handle(conn):
     conn.sendall(json.dumps(out).encode() + b"\n")
 
 
+def _trim():
+    # loading leaves ~300 MB of freed heap that glibc keeps for itself
+    try:
+        import ctypes                               # not at the top: the recall hook imports this file
+        ctypes.CDLL(None).malloc_trim(0)
+    except (ImportError, AttributeError):
+        pass                                        # no libffi, or not glibc
+
+
 def serve():
     if E.BACKEND != "fastembed":
         sys.exit(f"[anamnesisd] not needed for backend {E.BACKEND!r}")
@@ -128,6 +137,7 @@ def serve():
         return                                      # one per user: another is already serving
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))   # run the finally: remove the socket
     E.embed("warm up")                              # load before binding: early clients fall back
+    _trim()
     try:
         os.unlink(sock_path)
     except FileNotFoundError:

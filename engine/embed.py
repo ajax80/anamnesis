@@ -30,7 +30,8 @@ def embed(text, model=MODEL, url=OLLAMA_URL, timeout=30):
     if BACKEND == "fastembed":
         if _fe is None:
             from fastembed import TextEmbedding
-            _fe = TextEmbedding(FASTEMBED_MODEL, cache_dir=FASTEMBED_CACHE)
+            # the arena keeps the largest buffers ever used: one long prompt cost ~800 MB for good
+            _fe = TextEmbedding(FASTEMBED_MODEL, cache_dir=FASTEMBED_CACHE, enable_cpu_mem_arena=False)
         return next(iter(_fe.embed([text]))).tolist()
     data = json.dumps({"model": model, "prompt": text}).encode()
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
