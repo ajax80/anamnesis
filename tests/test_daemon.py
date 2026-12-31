@@ -92,6 +92,12 @@ def test_serves_without_malloc_trim(d):
     assert client(env, code) == "ok"
 
 
+def test_recall_imports_without_ctypes(d):
+    env, _ = setup(d)                                   # a Python built without libffi has none
+    code = "import sys; sys.modules['ctypes'] = None; import anamnesisd; anamnesisd._trim(); print('ok')"
+    assert client(env, code) == "ok"
+
+
 def test_one_per_user(d):
     env, _ = setup(d)
     p = start(env)

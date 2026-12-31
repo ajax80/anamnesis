@@ -1,3 +1,4 @@
 # Optional: in-process Tier 3 embeddings, no daemon (ANAMNESIS_EMBED_BACKEND=fastembed).
 # Downloads nomic-embed-text-v1.5 (~520MB ONNX) on first use.
-fastembed>=0.3
+# 0.7.4: older versions silently ignore enable_cpu_mem_arena.
+fastembed>=0.7.4

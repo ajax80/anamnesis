@@ -6,7 +6,7 @@
 #
 #   anamnesisd.py serve | stop | status
 # The client half (query_vec) is what recall imports; it never starts anything.
-import os, sys, json, stat, time, ctypes, struct, socket, fcntl, signal
+import os, sys, json, stat, time, struct, socket, fcntl, signal
 import embed as E
 
 PROTO = 1
@@ -120,9 +120,10 @@ def _handle(conn):
 def _trim():
     # loading leaves ~300 MB of freed heap that glibc keeps for itself
     try:
+        import ctypes                               # not at the top: the recall hook imports this file
         ctypes.CDLL(None).malloc_trim(0)
-    except AttributeError:
-        pass                                        # not glibc
+    except (ImportError, AttributeError):
+        pass                                        # no libffi, or not glibc
 
 
 def serve():
