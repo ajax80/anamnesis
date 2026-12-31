@@ -180,7 +180,7 @@ With `ANAMNESIS_EMBED_BACKEND=fastembed`, the SessionStart hook starts
 recall then also matches by meaning, but only for prompts shaped like a question.
 That lifted recall on the owner's own questions from 0.53 to 0.74; see
 [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
-- **Cost:** about 950 MB of RAM while running.
+- **Cost:** about 600 MB of RAM while running, up to about 700 MB after long prompts.
 - **Shutdown:** it exits after 3 hours idle (`ANAMNESIS_DAEMON_IDLE`, seconds),
   and the next prompt starts it again.
 - **Opt out:** `ANAMNESIS_RECALL_SEMANTIC=0` keeps recall keyword-only with any

@@ -6,7 +6,7 @@
 #
 #   anamnesisd.py serve | stop | status
 # The client half (query_vec) is what recall imports; it never starts anything.
-import os, sys, json, stat, time, struct, socket, fcntl, signal
+import os, sys, json, stat, time, ctypes, struct, socket, fcntl, signal
 import embed as E
 
 PROTO = 1
@@ -117,6 +117,14 @@ def _handle(conn):
     conn.sendall(json.dumps(out).encode() + b"\n")
 
 
+def _trim():
+    # loading leaves ~300 MB of freed heap that glibc keeps for itself
+    try:
+        ctypes.CDLL(None).malloc_trim(0)
+    except AttributeError:
+        pass                                        # not glibc
+
+
 def serve():
     if E.BACKEND != "fastembed":
         sys.exit(f"[anamnesisd] not needed for backend {E.BACKEND!r}")
@@ -128,6 +136,7 @@ def serve():
         return                                      # one per user: another is already serving
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))   # run the finally: remove the socket
     E.embed("warm up")                              # load before binding: early clients fall back
+    _trim()
     try:
         os.unlink(sock_path)
     except FileNotFoundError:

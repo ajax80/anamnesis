@@ -12,8 +12,8 @@ DIM = 16
 STUB = '''
 import hashlib, numpy as np
 class TextEmbedding:
-    def __init__(self, model, cache_dir=None):
-        self.model = model
+    def __init__(self, model, cache_dir=None, enable_cpu_mem_arena=True):
+        self.model, self.arena = model, enable_cpu_mem_arena
     def embed(self, texts):
         for t in texts:
             v = np.zeros(%d, dtype=np.float32)
@@ -75,6 +75,21 @@ def test_serves_query_vectors_and_stops_cleanly(d):
         p.wait(timeout=10)
     assert not os.path.exists(os.path.join(run, "anamnesis", "embed.sock")), "socket left behind"
     assert client(env, Q) == "none"                     # down: the client gives up, no exception
+
+
+def test_model_loads_without_the_buffer_arena(d):
+    env, _ = setup(d)
+    assert client(env, "import embed as E; E.embed('x'); print(E._fe.arena)") == "False"
+
+
+def test_serves_without_malloc_trim(d):
+    env, _ = setup(d)                                   # musl and macOS have no malloc_trim
+    code = ("import ctypes, anamnesisd\n"
+            "class NoTrim:\n"
+            "    def __init__(self, *a): pass\n"
+            "ctypes.CDLL = NoTrim\n"
+            "anamnesisd._trim(); print('ok')")
+    assert client(env, code) == "ok"
 
 
 def test_one_per_user(d):
