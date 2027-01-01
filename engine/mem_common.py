@@ -3,6 +3,8 @@ import os, re, glob, hashlib, yaml
 MEMORY_DIR = os.environ.get(
     "ANAMNESIS_DIR", os.path.expanduser("~/.anamnesis")
 )
+# same result as safe_load, about 10x faster; PyYAML can be built without libyaml
+_Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 _EXCLUDE_EXACT = {"INDEX.md", "_maint.md", "_misses.md"}
 
 
@@ -45,7 +47,7 @@ def parse_file(path):
         parts = text.split("---", 2)
         if len(parts) == 3:
             try:
-                fm = yaml.safe_load(parts[1]) or {}
+                fm = yaml.load(parts[1], Loader=_Loader) or {}
             except yaml.YAMLError:
                 fm = _lenient_frontmatter(parts[1])
             body = parts[2]

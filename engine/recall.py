@@ -5,10 +5,12 @@
 # recalled even when nobody thought to search for it.
 #
 # Any failure prints nothing and exits 0: recall must never block a prompt.
-# BM25 needs no numpy and no embed backend. The optional semantic step (below)
-# runs only on question-shaped prompts, needs numpy and a resident embedder
-# (anamnesisd or Ollama), and drops out silently without them.
-import os, re, sys, json, math, time, sqlite3, hashlib
+# BM25 needs no embed backend. The optional semantic step (below) runs only on
+# question-shaped prompts, needs a resident embedder (anamnesisd or Ollama), and
+# drops out silently without one. No numpy here: importing it costs more per
+# prompt than the arithmetic does.
+import os, re, sys, json, math, time, sqlite3, hashlib, operator
+from array import array
 from urllib.parse import quote
 from collections import Counter
 from mem_common import MEMORY_DIR, LINK_RE, external_tag, memory_files, parse_file, is_active, tokens
@@ -123,14 +125,10 @@ def semantic_hit(prompt, files, skip, db_path, qvec):
         return None
     if not (QUESTION.match(prompt) or "?" in prompt) or not os.path.exists(db_path):
         return None
-    try:
-        import numpy as np                  # optional: without it recall stays keyword-only
-    except ImportError:
-        return None
     v = qvec(prompt)
     if v is None:
         return None
-    v = np.asarray(v, dtype=np.float32)
+    v = [float(x) for x in v]
     con = sqlite3.connect(f"file:{quote(db_path)}?mode=ro", uri=True)
     try:
         fp = con.execute("SELECT value FROM meta WHERE key='fingerprint'").fetchone() \
@@ -145,16 +143,19 @@ def semantic_hit(prompt, files, skip, db_path, qvec):
             if files.get(p, {}).get("active") and os.path.basename(p)[:-3] not in skip]
     if not keep:
         return None
-    M = np.stack([np.frombuffer(b, dtype=np.float32) for _, b in keep])
-    if M.shape[1] != v.shape[0]:
-        return None                         # index built by another model: not comparable
-    sims = (M @ v) / (np.linalg.norm(M, axis=1) * np.linalg.norm(v) + 1e-9)
-    i = int(np.argmax(sims))
+    vn = math.hypot(*v)
+    sims = []
+    for _, b in keep:
+        m = array("f", b)
+        if len(m) != len(v):
+            return None                     # index built by another model: not comparable
+        sims.append(sum(map(operator.mul, m, v)) / (math.hypot(*m) * vn + 1e-9))
+    i = max(range(len(sims)), key=sims.__getitem__)
     if sims[i] < _sem_floor():
         return None
     path = keep[i][0]
     e = files[path]
-    return (float(sims[i]), os.path.basename(path)[:-3], e["type"], e["desc"], path, e.get("src", ""))
+    return (sims[i], os.path.basename(path)[:-3], e["type"], e["desc"], path, e.get("src", ""))
 
 
 def recall_hits(prompt, files, skip, db_path, qvec, floor=FLOOR):
