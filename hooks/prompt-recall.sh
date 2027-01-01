@@ -17,12 +17,15 @@ if [ "${backend,,}" = fastembed ] && [ "${ANAMNESIS_DAEMON:-1}" != 0 ]; then
   rt="${XDG_RUNTIME_DIR:-/tmp/anamnesis-$(id -u)}/anamnesis/embed.sock"
   [ -S "$rt" ] || ( setsid "${ANAMNESIS_PYTHON:-python3}" "$ENGINE/anamnesisd.py" serve </dev/null >/dev/null 2>&1 & )
 fi
-input=$(cat)
+input=$(timeout 2 cat)
 # Optional Rust fast path (anamnesis build-recall). It answers only when its answer
-# would be recall.py's, and fails otherwise. Older than recall.py = built before a
-# ranking change: not used until rebuilt.
+# would be recall.py's, and fails otherwise. Older than any file its rules come
+# from = built before a change: not used until rebuilt.
 fast="${ANAMNESIS_RECALL_BIN:-$ENGINE/../bin/anamnesis-recall}"
-if [ -x "$fast" ] && [ "$fast" -nt "$ENGINE/recall.py" ] &&
+for f in "$ENGINE"/{recall,mem_common,anamnesisd,embed}.py "$ENGINE"/../recall-rs/src/*.rs; do
+  [ "$fast" -nt "$f" ] || fast=
+done
+if [ -n "$fast" ] && [ -x "$fast" ] &&
    out=$(printf '%s' "$input" | timeout 1 "$fast" 2>/dev/null); then
   [ -z "$out" ] || printf '%s\n' "$out"
   exit 0

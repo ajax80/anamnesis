@@ -4,9 +4,10 @@
 use crate::{env_f64, env_or, Fallback, File, Res};
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
+use socket2::{Domain, SockAddr, Socket, Type};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -103,7 +104,12 @@ fn query_vec(text: &str, fp: &str) -> Res<Vec<f64>> {
             return Err(Fallback);
         }
     }
-    let mut s = UnixStream::connect(format!("{dir}/embed.sock"))?;
+    // non-blocking: connect() to a stuck helper with a full queue would wait without limit
+    let sock = Socket::new(Domain::UNIX, Type::STREAM, None)?;
+    sock.set_nonblocking(true)?;
+    sock.connect(&SockAddr::unix(format!("{dir}/embed.sock"))?)?;
+    sock.set_nonblocking(false)?;
+    let mut s = UnixStream::from(OwnedFd::from(sock));
     if peer_uid(&s)? != uid {
         return Err(Fallback);
     }

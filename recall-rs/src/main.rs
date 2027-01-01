@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -173,16 +173,26 @@ fn rank(prompt: &str, files: &[File], skip: &HashSet<String>, floor: f64) -> Res
     Ok(hits.into_iter().take(TOP).map(|h| h.1).collect())
 }
 
+/// A missing file is empty; one that is not text is Python's to judge.
+fn read_or_empty(path: impl AsRef<Path>) -> Res<String> {
+    match fs::read_to_string(path) {
+        Err(e) if e.kind() == ErrorKind::InvalidData => Err(Fallback),
+        r => Ok(r.unwrap_or_default()),
+    }
+}
+
 /// Slugs of the [[links]] in MEMORY.md: already in context every session.
-fn core_names(memdir: &str) -> HashSet<String> {
-    let text = fs::read_to_string(Path::new(memdir).join("MEMORY.md")).unwrap_or_default();
-    text.split("[[")
-        .skip(1)
-        .filter_map(|s| s.split_once("]]"))
-        .map(|(s, _)| s)
-        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-        .map(String::from)
-        .collect()
+/// Read backwards from each "]]", so [[[slug]]] counts as it does for LINK_RE.
+fn core_names(memdir: &str) -> Res<HashSet<String>> {
+    let text = read_or_empty(Path::new(memdir).join("MEMORY.md"))?;
+    let slug = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    Ok(text
+        .match_indices("]]")
+        .filter_map(|(end, _)| {
+            let before = text[..end].trim_end_matches(slug);
+            (before.ends_with("[[") && before.len() < end).then(|| text[before.len()..end].to_string())
+        })
+        .collect())
 }
 
 fn seen_path(state: &str, session: &str) -> String {
@@ -195,14 +205,14 @@ fn seen_path(state: &str, session: &str) -> String {
 }
 
 /// Seen entries are stem@revision: an edited memory is offered again.
-fn still_seen(path: &str, files: &[File]) -> HashSet<String> {
-    let text = fs::read_to_string(path).unwrap_or_default();
+fn still_seen(path: &str, files: &[File]) -> Res<HashSet<String>> {
+    let text = read_or_empty(path)?;
     let seen: HashSet<&str> = text.lines().collect();
-    files
+    Ok(files
         .iter()
         .filter(|f| !f.e.sha.is_empty() && seen.contains(format!("{}@{}", f.stem, f.e.sha).as_str()))
         .map(|f| f.stem.clone())
-        .collect()
+        .collect())
 }
 
 fn save_seen(state: &str, path: &str, hits: &[&File]) -> std::io::Result<()> {
@@ -265,8 +275,8 @@ fn run() -> Res<()> {
         s => s,
     };
     let seen = seen_path(&state, if session.is_empty() { "none" } else { session });
-    let mut skip = core_names(&memdir);
-    skip.extend(still_seen(&seen, &files));
+    let mut skip = core_names(&memdir)?;
+    skip.extend(still_seen(&seen, &files)?);
 
     let mut hits = rank(prompt, &files, &skip, env_f64("ANAMNESIS_RECALL_FLOOR", FLOOR))?;
     skip.extend(hits.iter().map(|&i| files[i].stem.clone()));
