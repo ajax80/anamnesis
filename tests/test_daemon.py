@@ -98,6 +98,31 @@ def test_recall_imports_without_ctypes(d):
     assert client(env, code) == "ok"
 
 
+SEARCH = ("import anamnesisd, search\n"
+          "calls = []\n"
+          "anamnesisd.query_vec = lambda *a, **k: calls.append(1)\n"
+          "search.default_embed = lambda t: [1.0] * %d\n"
+          "r = search.rankings('router login', search.connect(), search.default_embed, search.MEMORY_DIR)[2]\n"
+          "print(len(calls), len(r))" % DIM)
+
+
+def test_search_asks_the_helper_only_with_fastembed(d):
+    R, m, db, files = corpus(d)
+    env, _ = setup(d)
+    env["ANAMNESIS_DIR"] = m
+    assert client(env, SEARCH) == "1 2"                 # helper down: embeds in process
+    env["ANAMNESIS_EMBED_BACKEND"] = "ollama"           # no helper there: asking would embed twice
+    assert client(env, SEARCH) == "0 2"
+
+
+def test_bad_helper_setting_does_not_break_search(d):
+    R, m, db, files = corpus(d)
+    env, _ = setup(d)
+    env.update(ANAMNESIS_DIR=m, ANAMNESIS_DAEMON_IDLE="3h")
+    code = "import search; print(len(search.rankings('router login', search.connect(), memdir=search.MEMORY_DIR)[2]))"
+    assert client(env, code) in ("1", "2")              # keyword ranking at least
+
+
 def test_one_per_user(d):
     env, _ = setup(d)
     p = start(env)

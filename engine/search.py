@@ -2,8 +2,7 @@ import os, re, sys, math, numpy as np
 from collections import Counter
 from mem_common import MEMORY_DIR, LINK_RE, external_tag, parse_file, is_active, memory_files, tokens as _tokens
 from indexer import connect, from_blob, reindex, DB_PATH
-from embed import embed as default_embed, DISABLED
-from anamnesisd import query_vec
+from embed import embed as default_embed, DISABLED, BACKEND
 
 RRF_K = 60
 
@@ -31,6 +30,16 @@ def bm25_rank(query, docs, k1=1.5, b=0.75):
     return sorted(scores, key=scores.get, reverse=True)
 
 
+def _embed_query(query, embed_fn):
+    # the running helper answers in ~30 ms; loading the model here takes ~900
+    if embed_fn is default_embed and BACKEND == "fastembed":
+        from anamnesisd import query_vec        # here: a bad helper setting must not break keyword search
+        v = query_vec(query, timeout=2.0)
+        if v is not None:
+            return v
+    return embed_fn(query)
+
+
 # The separate rankings before fusion. bench measures each on its own, so they
 # come from here rather than a copy that could drift from what search runs.
 def rankings(query, con=None, embed_fn=default_embed, memdir=MEMORY_DIR, include_archived=False, semantic=True):
@@ -48,9 +57,7 @@ def rankings(query, con=None, embed_fn=default_embed, memdir=MEMORY_DIR, include
     emb = [p for p in meta if p in rows]
     if semantic and emb and not (DISABLED and embed_fn is default_embed):
         try:
-            # the running helper answers in ~30 ms; loading the model here takes ~900
-            v = query_vec(query, timeout=2.0) if embed_fn is default_embed else None
-            q = np.asarray(embed_fn(query) if v is None else v, dtype=np.float32)
+            q = np.asarray(_embed_query(query, embed_fn), dtype=np.float32)
         except Exception as e:
             print(f"[anamnesis-search] semantic unavailable ({e}); keyword ranking only", file=sys.stderr)
         else:
