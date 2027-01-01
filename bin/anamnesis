@@ -34,7 +34,8 @@ case "$cmd" in
   bench)    pyrun bench.py "$@" ;;
   daemon)   pyrun anamnesisd.py "${@:-status}" ;;
   build-recall) command -v cargo >/dev/null || { echo "[anamnesis] needs cargo (Rust) and a C compiler" >&2; exit 1; }
-            cargo build --release --locked --manifest-path "$SELF/recall-rs/Cargo.toml" &&
+            # from its own folder: cargo obeys a .cargo/config.toml in the caller's
+            ( cd "$SELF/recall-rs" && cargo build --release --locked --target-dir target ) &&
             install -m755 "$SELF/recall-rs/target/release/anamnesis-recall" "$SELF/bin/anamnesis-recall" &&
             echo "[anamnesis] bin/anamnesis-recall built; the prompt hook uses it from now on" ;;
   version|--version) cat "$SELF/VERSION" ;;
