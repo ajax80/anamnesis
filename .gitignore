@@ -13,3 +13,7 @@ __pycache__/
 # Never commit real memory data into the engine repo
 /memory/
 *.local.md
+
+# Rust fast path for prompt recall, built locally
+/recall-rs/target/
+/bin/anamnesis-recall
