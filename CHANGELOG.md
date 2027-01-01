@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Optional Rust fast path for the prompt hook (`anamnesis build-recall`): about 0.05 s per prompt instead of 0.2, with the same answers on all 150 benchmark questions. `recall.py` stays the reference and the fallback.
 - `anamnesis search` takes about 0.5 s instead of 1.6 on 549 memories: it asks the running `anamnesisd` for the query embedding, and parses frontmatter with libyaml when PyYAML has it. Prompt recall no longer imports numpy. Same results.
 - `anamnesisd` uses about 600 MB instead of 900, and a long prompt no longer grows it for good: freed heap goes back to the system after the model loads, and ONNX's buffer arena is off.
 - `anamnesis open-items` (also counted by `check`/`maint`): open-item lines that a later line, a topic file (for NOW) or a commit subject in `ANAMNESIS_REPOS` reports done. Strong tokens only; NOTE, never WARN.

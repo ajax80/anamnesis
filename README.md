@@ -219,6 +219,20 @@ skipped. It needs no model and runs in about 0.1s warm, from a stat-keyed cache 
 blocks a prompt. The floor (`ANAMNESIS_RECALL_FLOOR`, default 10) was calibrated
 on a ~470-file brain. A small brain scores lower, so lower the floor there.
 
+### Rust fast path for prompt recall (optional)
+
+```bash
+anamnesis build-recall       # needs cargo and a C compiler
+```
+
+The prompt hook then answers in about 0.05 s instead of 0.2, on 550 memories.
+`engine/recall.py` stays the reference: it parses the memories and writes the
+cache, and the Rust program only ranks from that cache. When a memory changed
+since the last prompt, or the embed backend is Ollama and the prompt is a
+question, it steps aside and `recall.py` answers. A build older than the
+code it mirrors is not used, so run the command again after an update. To go back, delete
+`bin/anamnesis-recall`.
+
 ### Fleet health, recall misses, scratch
 
 - **Fleet sync-health.** Each good two-way sync writes a heartbeat to the hub

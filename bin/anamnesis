@@ -33,6 +33,11 @@ case "$cmd" in
   doctor)   pyrun doctor.py "$@" ;;
   bench)    pyrun bench.py "$@" ;;
   daemon)   pyrun anamnesisd.py "${@:-status}" ;;
+  build-recall) command -v cargo >/dev/null || { echo "[anamnesis] needs cargo (Rust) and a C compiler" >&2; exit 1; }
+            # from its own folder: cargo obeys a .cargo/config.toml in the caller's
+            ( cd "$SELF/recall-rs" && cargo build --release --locked --target-dir target ) &&
+            install -m755 "$SELF/recall-rs/target/release/anamnesis-recall" "$SELF/bin/anamnesis-recall" &&
+            echo "[anamnesis] bin/anamnesis-recall built; the prompt hook uses it from now on" ;;
   version|--version) cat "$SELF/VERSION" ;;
   sync)     exec "$SELF/bin/anamnesis-sync" "$@" ;;
   note)     case "${1:-}" in
@@ -57,6 +62,7 @@ anamnesis — plain-text long-term memory for AI agents
   anamnesis note "<text>" | --show | --clear   mid-session scratch ledger (SCRATCH.<node>.md)
   anamnesis miss "<what>" [--query Q] [--found SLUG]   log a recall miss (maint re-checks it)
   anamnesis maint [--maybe]              nightly self-audit + changelog
+  anamnesis build-recall                 build the optional Rust fast path for prompt recall
   anamnesis doctor [--json] [--offline]   operational diagnosis, read-only; exit 0 ok/1 degraded/2 critical/3 unknown
   anamnesis daemon [serve|stop|status]  resident embedding helper for semantic prompt recall
   anamnesis bench QUERIES.jsonl [--set S] [--json]   retrieval benchmark (keyword/semantic/hybrid/recall)
